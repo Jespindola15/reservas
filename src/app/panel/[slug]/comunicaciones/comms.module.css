@@ -11,3 +11,5 @@
 .last { font-size: var(--fs-sm); color: var(--text-muted); }
 .sent { color: var(--lime); }
 .group { margin-bottom: var(--sp-5); }
+.headActions { display: flex; gap: var(--sp-2); flex-wrap: wrap; align-items: center; }
+.more { margin: var(--sp-3) 0 0; }

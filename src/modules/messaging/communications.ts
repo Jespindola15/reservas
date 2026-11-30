@@ -164,7 +164,11 @@ export const queueFiltersSchema = z.object({
   hasta: z.iso.date().optional(),
   cancha: z.uuid().optional(),
   tipo: z.enum(QUEUE_TYPES).optional(),
+  page: z.coerce.number().int().min(1).max(500).default(1),
 });
+/** Vista general: primeros N por grupo con «Ver todos». Filtrado por tipo: páginas completas. */
+export const QUEUE_PREVIEW = 10;
+export const QUEUE_PAGE_SIZE = 40;
 
 /**
  * Reservas que necesitan un mensaje, agrupadas por motivo. Cada fila trae el último registro de
@@ -183,9 +187,17 @@ export async function listContactQueue(ctx: TenantContext, tz: string, raw: z.in
   const base = { tenantId: ctx.tenantId, ...(f.cancha ? { courtId: f.cancha } : {}) };
   const select = { id: true, code: true, customerName: true, startsAt: true, endsAt: true, priceAmount: true, status: true, court: { select: { name: true } } } as const;
   const want = (t: QueueType) => !f.tipo || f.tipo === t;
+  const take = f.tipo ? QUEUE_PAGE_SIZE : QUEUE_PREVIEW;
+  const skip = f.tipo ? (f.page - 1) * QUEUE_PAGE_SIZE : 0;
+  const totals = new Map<QueueType, number>();
   return withTenant(ctx, async (tx) => {
-    const q = async (t: QueueType, where: object, orderBy: object = { startsAt: "asc" }) =>
-      want(t) ? (await tx.booking.findMany({ where: { ...base, ...where }, orderBy, take: 40, select })).map((b) => ({ ...b, type: t })) : [];
+    const q = async (t: QueueType, where: object, orderBy: object = { startsAt: "asc" }) => {
+      if (!want(t)) return [];
+      const w = { ...base, ...where };
+      const [rows, n] = await Promise.all([tx.booking.findMany({ where: w, orderBy: [orderBy, { id: "asc" }], skip, take, select }), tx.booking.count({ where: w })]);
+      totals.set(t, n);
+      return rows.map((b) => ({ ...b, type: t }));
+    };
     const groups = await Promise.all([
       q("sena", { status: "PENDING", paymentStatus: "AWAITING_TRANSFER", expiresAt: { gt: now }, startsAt: range(now) }, { expiresAt: "asc" }),
       q("verificar", { status: "PENDING", paymentStatus: "TRANSFER_REPORTED", startsAt: range(now) }),
@@ -196,20 +208,27 @@ export async function listContactQueue(ctx: TenantContext, tz: string, raw: z.in
     let owed: { id: string; code: string; customerName: string; startsAt: Date; endsAt: Date; priceAmount: number | null; status: string; court: { name: string }; type: QueueType; due?: number }[] = [];
     if (want("saldo")) {
       // Turnos terminados con saldo: mismo cálculo que Finanzas (pagos netos contra el precio).
-      const rows = await tx.$queryRaw<{ id: string; code: string; customer_name: string; starts_at: Date; ends_at: Date; price: number; status: string; court_name: string; due: bigint }[]>`
+      const rows = await tx.$queryRaw<{ id: string; code: string; customer_name: string; starts_at: Date; ends_at: Date; price: number; status: string; court_name: string; due: bigint; total: bigint }[]>`
         WITH paid AS (
           SELECT booking_id, sum(CASE WHEN kind = 'REFUND' THEN -amount ELSE amount END) AS net
           FROM booking_payments WHERE tenant_id = ${ctx.tenantId}::uuid GROUP BY booking_id
         )
         SELECT b.id, b.code, b.customer_name, b.starts_at, b.ends_at, b.price_amount AS price, b.status::text AS status, c.name AS court_name,
-               (b.price_amount - coalesce(p.net, 0)) AS due
+               (b.price_amount - coalesce(p.net, 0)) AS due, count(*) OVER () AS total
         FROM bookings b JOIN courts c ON c.id = b.court_id AND c.tenant_id = b.tenant_id
         LEFT JOIN paid p ON p.booking_id = b.id
         WHERE b.tenant_id = ${ctx.tenantId}::uuid AND b.status IN ('CONFIRMED', 'COMPLETED') AND b.price_amount IS NOT NULL
           AND b.ends_at <= ${now} AND b.price_amount > coalesce(p.net, 0)
           AND b.starts_at >= ${from ?? new Date(now.getTime() - 30 * 86_400_000)} AND b.starts_at < ${to ?? now}
           ${f.cancha ? Prisma.sql`AND b.court_id = ${f.cancha}::uuid` : Prisma.empty}
-        ORDER BY b.starts_at DESC LIMIT 40`;
+        ORDER BY b.starts_at DESC, b.id LIMIT ${take} OFFSET ${skip}`;
+      totals.set("saldo", rows.length ? Number(rows[0]!.total) : skip ? await tx.$queryRaw<{ n: bigint }[]>`
+        WITH paid AS (SELECT booking_id, sum(CASE WHEN kind = 'REFUND' THEN -amount ELSE amount END) AS net FROM booking_payments WHERE tenant_id = ${ctx.tenantId}::uuid GROUP BY booking_id)
+        SELECT count(*) AS n FROM bookings b LEFT JOIN paid p ON p.booking_id = b.id
+        WHERE b.tenant_id = ${ctx.tenantId}::uuid AND b.status IN ('CONFIRMED', 'COMPLETED') AND b.price_amount IS NOT NULL
+          AND b.ends_at <= ${now} AND b.price_amount > coalesce(p.net, 0)
+          AND b.starts_at >= ${from ?? new Date(now.getTime() - 30 * 86_400_000)} AND b.starts_at < ${to ?? now}
+          ${f.cancha ? Prisma.sql`AND b.court_id = ${f.cancha}::uuid` : Prisma.empty}`.then((r) => Number(r[0]?.n ?? 0)) : 0);
       owed = rows.map((r) => ({ id: r.id, code: r.code, customerName: r.customer_name, startsAt: r.starts_at, endsAt: r.ends_at, priceAmount: r.price, status: r.status, court: { name: r.court_name }, type: "saldo" as const, due: Number(r.due) }));
     }
     const all = [...groups.flat(), ...owed];
@@ -222,6 +241,8 @@ export async function listContactQueue(ctx: TenantContext, tz: string, raw: z.in
     return QUEUE_TYPES.filter(want).map((t) => ({
       type: t,
       label: QUEUE_LABEL[t],
+      total: totals.get(t) ?? 0,
+      page: f.tipo ? f.page : 1,
       rows: all.filter((r) => r.type === t).map((r) => ({ ...r, prefer: QUEUE_PREFER[t], last: last.get(r.id) ?? null })),
     }));
   });

@@ -1,6 +1,7 @@
 .head { display: flex; flex-direction: column; gap: var(--sp-4); margin-bottom: var(--sp-5); }
 .titleRow { display: flex; justify-content: space-between; align-items: flex-end; gap: var(--sp-3); flex-wrap: wrap; }
 .titleRow h1 { margin: 0; }
+.headActions { display: flex; gap: var(--sp-2); flex-wrap: wrap; align-items: center; }
 .controls { display: flex; gap: var(--sp-3); align-items: center; flex-wrap: wrap; }
 .stepper { display: inline-flex; align-items: center; gap: 4px; }
 .dateForm { display: flex; gap: 6px; align-items: center; flex-wrap: nowrap; }

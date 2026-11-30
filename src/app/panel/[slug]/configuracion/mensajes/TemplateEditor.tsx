@@ -9,7 +9,18 @@ import { GENERAL_KINDS, MESSAGE_LABEL, type MessageData, type MessageKind } from
 import {
   bookingValues, generalValues, ISSUE_MESSAGE, KIND_VARIABLES, renderForKind, TEMPLATE_MAX_LENGTH, validateTemplate, VARIABLES,
 } from "@/modules/messaging/templates";
+import { availabilityValues, type ShareData } from "@/modules/messaging/availability-message";
 import styles from "./templates.module.css";
+
+/** Datos de ejemplo para la vista previa de "Disponibilidad de horarios". */
+function sampleShare(complexName: string, slug: string, template: string): ShareData {
+  const slots = (...t: string[]) => t.map((time, i) => ({ startsAt: "abc"[i]!, time, priceAmount: 40_000_00 }));
+  return {
+    complexName, currency: "ARS", dateLabel: "Hoy", durationMinutes: 60, template,
+    courts: [{ id: "c1", name: "Cancha 1", sport: "PADEL", slots: slots("17:00", "19:00", "21:00") }, { id: "c2", name: "Cancha 2", sport: "PADEL", slots: slots("18:00", "20:00") }],
+    publicUrl: `https://turnup.example/${slug}`, address: "Av. Siempre Viva 742", locationUrl: "https://www.google.com/maps/…",
+  };
+}
 
 type Row = { kind: MessageKind; body: string; custom: boolean };
 
@@ -46,7 +57,9 @@ export function TemplateEditor(props: {
       previous: { startsAt: new Date(start.getTime() - 2 * 3_600_000), endsAt: new Date(start.getTime() - 30 * 60_000), courtName: "Cancha 1" },
       locationUrl: "https://www.google.com/maps/…", publicUrl: `https://turnup.example/${props.slug}`,
     };
-    const values = isGeneral
+    const values = kind === "disponibilidad"
+      ? availabilityValues(sampleShare(props.complexName, props.slug, body), new Set(["c1|a", "c1|b", "c1|c", "c2|a", "c2|b"]), false)
+      : isGeneral
       ? generalValues({ customerName: sample.customerName, complexName: props.complexName, address: sample.address, locationUrl: sample.locationUrl!, publicUrl: sample.publicUrl! })
       : bookingValues(sample, now);
     return issues.length ? null : renderForKind(kind, body, values);

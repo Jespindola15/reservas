@@ -1198,7 +1198,7 @@ test("V2-F: plantilla personalizada con vista previa, historial (copiado, abiert
   await expect(dlg.getByText("Se abrió WhatsApp. Si lo enviaste, podés dejarlo registrado.")).toBeVisible();
   await expect(dlg.getByText(/^Enviado|fue enviado/)).toHaveCount(0);
   await dlg.getByRole("button", { name: "Marcar como enviado" }).click();
-  await expect(dlg.getByText("Marcado como enviado.")).toBeVisible();
+  await expect(dlg.getByText("Marcado como enviado. Es un registro manual tuyo: WhatsApp no confirma el envío.")).toBeVisible();
   await dlg.getByRole("button", { name: "Cerrar" }).click();
 
   // 3) Centro de comunicaciones: historial con los tres estados y "Para contactar" con el último registro
@@ -1206,7 +1206,7 @@ test("V2-F: plantilla personalizada con vista previa, historial (copiado, abiert
   await page.getByRole("link", { name: "Historial" }).click();
   const rows = page.getByRole("row").filter({ hasText: "Persona 14" });
   await expect(rows).toHaveCount(3);
-  await expect(rows.nth(0)).toContainText("Marcado como enviado");
+  await expect(rows.nth(0)).toContainText("Marcado a mano como enviado (WhatsApp no lo confirma)");
   await expect(rows.nth(1)).toContainText("WhatsApp abierto (sin confirmar envío)");
   await expect(rows.nth(2)).toContainText("Preparado (copiado)");
   await page.getByLabel("Estado").selectOption("OPENED");
@@ -1214,7 +1214,7 @@ test("V2-F: plantilla personalizada con vista previa, historial (copiado, abiert
   await expect(page.getByRole("row").filter({ hasText: "Persona 14" })).toHaveCount(1);
   await page.getByRole("link", { name: "Para contactar" }).click();
   const sena = page.getByRole("region", { name: "Esperan la seña" });
-  await expect(sena.getByRole("listitem").filter({ hasText: "Persona 14" })).toContainText("Marcado como enviado · Contacto");
+  await expect(sena.getByRole("listitem").filter({ hasText: "Persona 14" })).toContainText("Marcado a mano como enviado (WhatsApp no lo confirma) · Contacto");
 
   // 4) Restaurar el texto predeterminado
   await page.goto(`/panel/${DS}/configuracion/mensajes`);
@@ -1235,4 +1235,79 @@ test("V2-F: plantilla personalizada con vista previa, historial (copiado, abiert
   await staff.goto("/panel/futbol-norte/comunicaciones");
   await expect(staff.getByRole("heading", { level: 1, name: "Comunicaciones" })).toBeVisible();
   await staff.close();
+});
+
+test("V2-G: compartir disponibilidad real desde Calendario y Comunicaciones, sin datos privados; celular", async ({ page, context }) => {
+  const FN = "futbol-norte";
+  // Nunca se contacta a nadie: wa.me se intercepta.
+  await context.route("https://wa.me/**", (r) => r.fulfill({ status: 200, contentType: "text/html", body: "<title>wa.me interceptado</title>" }));
+  await context.grantPermissions(["clipboard-read", "clipboard-write"]);
+  const tomorrow = new Date(Date.now() + 86_400_000).toLocaleDateString("en-CA", { timeZone: "America/Argentina/Buenos_Aires" });
+  await login(page, "staff@futbol-norte.example.com", OWNER_PW);
+  await page.waitForURL("**/panel/**");
+
+  // 1) Calendario: buscar, elegir horarios y armar el mensaje con el enlace público
+  await page.goto(`/panel/${FN}/calendario`);
+  await page.getByRole("button", { name: "Compartir disponibilidad" }).click();
+  const dlg = page.getByRole("dialog", { name: "Compartir disponibilidad" });
+  await dlg.getByLabel("Fecha").fill(tomorrow);
+  await dlg.getByRole("button", { name: "Buscar horarios" }).click();
+  const chips = dlg.getByRole("button", { pressed: true });
+  await expect(chips.first()).toBeVisible();
+  const all = await chips.count();
+  expect(all).toBeGreaterThan(1);
+  const msg = dlg.getByLabel(/^Mensaje/);
+  const text = await msg.inputValue();
+  expect(text).toMatch(/^\S+ ¡Turnos disponibles en .+!\n📅 Mañana/);
+  expect(text).toMatch(new RegExp(`Reservá tu turno acá:\\nhttp\\S*/${FN}$`));
+  expect(text).toContain("La disponibilidad puede cambiar");
+  expect(text).not.toMatch(/\/reserva\/|[?&]t=|\$/);
+  // Elegir: sacar un horario lo quita del texto; sin horarios no se puede compartir
+  const first = chips.first();
+  const firstTime = (await first.textContent())!.trim();
+  await first.click();
+  await expect(dlg.getByRole("button", { pressed: true })).toHaveCount(all - 1);
+  await dlg.getByRole("button", { name: "Ninguno" }).click();
+  await expect(dlg.getByRole("button", { name: "Copiar mensaje" })).toBeDisabled();
+  await expect(dlg.getByRole("link", { name: "Compartir en WhatsApp" })).toHaveCount(0);
+  await dlg.getByRole("button", { name: "Todos" }).click();
+  expect(await msg.inputValue()).toContain(`• ${firstTime}`);
+  // Precios opcionales
+  await dlg.getByLabel("Incluir precios").check();
+  expect(await msg.inputValue()).toMatch(/• \d\d:\d\d — \$ /);
+  // Editar, copiar y compartir (wa.me sin número: la persona elige el chat o grupo)
+  await msg.fill((await msg.inputValue()) + "\n¡Los esperamos!");
+  await expect(dlg.getByText("(editado)")).toBeVisible();
+  await dlg.getByRole("button", { name: "Copiar mensaje" }).click();
+  await expect(dlg.getByText("Mensaje copiado.")).toBeVisible();
+  expect(await page.evaluate(() => navigator.clipboard.readText())).toContain("¡Los esperamos!");
+  const href = await dlg.getByRole("link", { name: "Compartir en WhatsApp" }).getAttribute("href");
+  expect(href).toMatch(/^https:\/\/wa\.me\/\?text=/);
+  expect(decodeURIComponent(href!.split("text=")[1]!)).toContain("¡Los esperamos!");
+  const popup = context.waitForEvent("page");
+  await dlg.getByRole("link", { name: "Compartir en WhatsApp" }).click();
+  await (await popup).close();
+  // Franja horaria: menos horarios
+  await dlg.getByLabel("Desde").fill("20:00");
+  await dlg.getByLabel("Hasta").fill("22:00");
+  await dlg.getByRole("button", { name: "Buscar horarios" }).click();
+  await expect(dlg.getByText("Buscando horarios libres…")).toHaveCount(0);
+  const ranged = await dlg.getByRole("button", { pressed: true }).count();
+  expect(ranged).toBeLessThan(all);
+  for (const t of await dlg.getByRole("button", { pressed: true }).allTextContents()) expect(t.trim() >= "20:00" && t.trim() < "22:00").toBe(true);
+  await dlg.getByRole("button", { name: "Cerrar" }).click();
+
+  // 2) Comunicaciones en celular: el mismo diálogo, sin desbordes
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto(`/panel/${FN}/comunicaciones`);
+  await page.getByRole("button", { name: "Compartir disponibilidad" }).click();
+  const m = page.getByRole("dialog", { name: "Compartir disponibilidad" });
+  await m.getByLabel("Fecha").fill(tomorrow);
+  await m.getByRole("button", { name: "Buscar horarios" }).click();
+  await expect(m.getByRole("button", { pressed: true }).first()).toBeVisible();
+  await expect(m.getByRole("link", { name: "Compartir en WhatsApp" })).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+  const box = await m.boundingBox();
+  expect(box!.x).toBeGreaterThanOrEqual(0);
+  expect(box!.x + box!.width).toBeLessThanOrEqual(390.5);
 });

@@ -2,15 +2,16 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import ui from "@/components/ui.module.css";
+import { ShareAvailability } from "@/components/availability/ShareAvailability";
 import { WhatsAppButton } from "@/components/whatsapp/WhatsAppButton";
 import { requireTenantPage } from "@/lib/auth/page";
 import { hasPermission } from "@/modules/access/authorize";
 import { formatMoney } from "@/modules/booking/pricing";
-import { formatLocalDateTime } from "@/modules/booking/time";
+import { formatLocalDateTime, todayIn } from "@/modules/booking/time";
 import { listCourtsAdmin } from "@/modules/courts/service";
 import { MESSAGE_KINDS, MESSAGE_LABEL, type MessageKind } from "@/modules/messaging/booking-messages";
 import {
-  EVENT_STATUS_LABEL, EVENT_STATUSES, HISTORY_PAGE_SIZE, historyFiltersSchema, listContactQueue, listMessageEvents, QUEUE_LABEL, QUEUE_TYPES, queueFiltersSchema, type EventStatus,
+  EVENT_STATUS_LABEL, EVENT_STATUSES, HISTORY_PAGE_SIZE, historyFiltersSchema, listContactQueue, listMessageEvents, QUEUE_LABEL, QUEUE_PAGE_SIZE, QUEUE_TYPES, queueFiltersSchema, type EventStatus,
 } from "@/modules/messaging/communications";
 import styles from "./comms.module.css";
 
@@ -40,7 +41,7 @@ export default async function CommsPage({ params, searchParams }: { params: Prom
   };
   const canMoney = hasPermission(role, "payments.read");
 
-  const q = queueFiltersSchema.safeParse({ desde: clean(sp.desde), hasta: clean(sp.hasta), cancha: clean(sp.cancha), tipo: clean(sp.tipo) });
+  const q = queueFiltersSchema.safeParse({ desde: clean(sp.desde), hasta: clean(sp.hasta), cancha: clean(sp.cancha), tipo: clean(sp.tipo), page: clean(sp.page) });
   const h = historyFiltersSchema.safeParse({ desde: clean(sp.desde), hasta: clean(sp.hasta), cancha: clean(sp.cancha), tipo: clean(sp.tipo), estado: clean(sp.estado), page: clean(sp.page) });
   const queue = !history && q.success ? await listContactQueue(ctx, tz, q.data) : null;
   const events = history && h.success ? await listMessageEvents(ctx, tz, h.data) : null;
@@ -54,7 +55,10 @@ export default async function CommsPage({ params, searchParams }: { params: Prom
           <h1>Comunicaciones</h1>
           <p className={ui.muted}>A quién conviene escribir y qué mensajes se prepararon. TURNUP no envía mensajes: abrir WhatsApp no cuenta como enviado.</p>
         </div>
-        <Link href={`/panel/${slug}/configuracion/mensajes`} className={`${ui.button} ${ui.buttonSecondary}`}>Editar mensajes</Link>
+        <div className={styles.headActions}>
+          <ShareAvailability slug={slug} date={todayIn(tz)} />
+          <Link href={`/panel/${slug}/configuracion/mensajes`} className={`${ui.button} ${ui.buttonSecondary}`}>Editar mensajes</Link>
+        </div>
       </header>
 
       <nav className={styles.tabs} aria-label="Vista">
@@ -102,7 +106,7 @@ export default async function CommsPage({ params, searchParams }: { params: Prom
         ) : (
           queue.filter((g) => g.rows.length).map((g) => (
             <section key={g.type} className={`${ui.card} ${styles.group}`} aria-labelledby={`q-${g.type}`}>
-              <div className={ui.cardHeader}><h2 id={`q-${g.type}`}>{g.label}</h2><span className={ui.faint}>{g.rows.length}</span></div>
+              <div className={ui.cardHeader}><h2 id={`q-${g.type}`}>{g.label}</h2><span className={ui.faint}>{g.total}</span></div>
               <ul className={ui.list}>
                 {g.rows.map((r) => (
                   <li key={r.id} className={styles.row}>
@@ -119,6 +123,18 @@ export default async function CommsPage({ params, searchParams }: { params: Prom
                   </li>
                 ))}
               </ul>
+              {!sp.tipo && g.total > g.rows.length ? (
+                <p className={styles.more}><Link href={qs({ desde: clean(sp.desde), hasta: clean(sp.hasta), cancha: clean(sp.cancha), tipo: g.type })}>Ver todos ({g.total})</Link></p>
+              ) : null}
+              {sp.tipo && g.total > QUEUE_PAGE_SIZE ? (
+                <div className={`${ui.row} ${styles.more}`} style={{ justifyContent: "space-between" }}>
+                  <span className={ui.faint}>Página {g.page} de {Math.ceil(g.total / QUEUE_PAGE_SIZE)}</span>
+                  <span className={ui.row}>
+                    {g.page > 1 ? <Link className={`${ui.button} ${ui.buttonGhost} ${ui.buttonSmall}`} href={qs({ ...sp, page: String(g.page - 1) })}>Anterior</Link> : null}
+                    {g.page * QUEUE_PAGE_SIZE < g.total ? <Link className={`${ui.button} ${ui.buttonGhost} ${ui.buttonSmall}`} href={qs({ ...sp, page: String(g.page + 1) })}>Siguiente</Link> : null}
+                  </span>
+                </div>
+              ) : null}
             </section>
           ))
         )

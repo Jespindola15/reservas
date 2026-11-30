@@ -37,10 +37,13 @@ export const BOOKING_KINDS = [
   "contacto",
 ] as const;
 export const GENERAL_KINDS = ["contacto-general", "enlace-publico", "ubicacion-general"] as const;
-export const MESSAGE_KINDS = [...BOOKING_KINDS, ...GENERAL_KINDS] as const;
+/** V2-G: mensajes para compartir (sin destinatario ni datos de clientes). */
+export const SHARE_KINDS = ["disponibilidad"] as const;
+export const MESSAGE_KINDS = [...BOOKING_KINDS, ...GENERAL_KINDS, ...SHARE_KINDS] as const;
 export type BookingMessageKind = (typeof BOOKING_KINDS)[number];
 export type GeneralMessageKind = (typeof GENERAL_KINDS)[number];
-export type MessageKind = BookingMessageKind | GeneralMessageKind;
+export type ShareMessageKind = (typeof SHARE_KINDS)[number];
+export type MessageKind = BookingMessageKind | GeneralMessageKind | ShareMessageKind;
 
 export const MESSAGE_LABEL: Record<MessageKind, string> = {
   recibida: "Reserva recibida",
@@ -62,6 +65,7 @@ export const MESSAGE_LABEL: Record<MessageKind, string> = {
   "contacto-general": "Contacto general",
   "enlace-publico": "Enlace para reservar",
   "ubicacion-general": "Ubicación",
+  disponibilidad: "Disponibilidad de horarios",
 };
 
 /** Longitud máxima del texto (wa.me acepta más, pero un mensaje largo se corta en algunos clientes). */

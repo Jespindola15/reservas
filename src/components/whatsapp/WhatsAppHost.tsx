@@ -195,7 +195,7 @@ export function WhatsAppHost() {
           <p className={`${ui.faint} ${styles.note}`}>TURNUP no envía mensajes: abrir WhatsApp no significa que se haya enviado.</p>
           {opened ? (
             <p role="status" className={`${ui.alert} ${opened === "marked" ? ui.alertOk : ui.alertInfo} ${styles.notice}`}>
-              {opened === "marked" ? <span>Marcado como enviado.</span> : <>
+              {opened === "marked" ? <span>Marcado como enviado. Es un registro manual tuyo: WhatsApp no confirma el envío.</span> : <>
                 <span>Se abrió WhatsApp. Si lo enviaste, podés dejarlo registrado.</span>
                 <button type="button" className={`${ui.button} ${ui.buttonSmall} ${ui.buttonSecondary}`} onClick={() => { log("MARKED_SENT"); setOpened("marked"); }}>Marcar como enviado</button>
               </>}

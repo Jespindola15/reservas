@@ -7,6 +7,7 @@ import { ActionForm } from "@/components/ActionForm";
 import { Icon } from "@/components/shell/icons";
 import { SettleBalance } from "@/components/payments/SettleBalance";
 import { BookingStates } from "@/components/status/BookingStates";
+import { ShareAvailability } from "@/components/availability/ShareAvailability";
 import { WhatsAppButton } from "@/components/whatsapp/WhatsAppButton";
 import { isAppError } from "@/lib/errors";
 import { getBookingPayments } from "@/modules/booking/payments";
@@ -85,7 +86,10 @@ export default async function CalendarPage({ params, searchParams }: { params: P
             <p className={ui.eyebrow}>Calendario</p>
             <h1>{title.charAt(0).toUpperCase() + title.slice(1)}</h1>
           </div>
-          <Link className={`${ui.button} ${styles.newBtn}`} href={qs({ nueva: "1" })}><Icon name="plus" />Nueva reserva</Link>
+          <div className={styles.headActions}>
+            <ShareAvailability slug={slug} date={view === "day" ? date : today} />
+            <Link className={`${ui.button} ${styles.newBtn}`} href={qs({ nueva: "1" })}><Icon name="plus" />Nueva reserva</Link>
+          </div>
         </div>
         <div className={styles.controls}>
           <div className={ui.segmented} role="group" aria-label="Vista">

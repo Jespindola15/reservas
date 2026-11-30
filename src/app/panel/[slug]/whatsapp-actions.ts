@@ -6,6 +6,7 @@ import { isAppError, toPublicError } from "@/lib/errors";
 import { logger } from "@/lib/logger";
 import { MESSAGE_KINDS } from "@/modules/messaging/booking-messages";
 import { logMessageEvent } from "@/modules/messaging/communications";
+import { prepareAvailabilityShare } from "@/modules/messaging/availability-share";
 import { prepareBookingMessages, prepareCustomerMessages, type ComposerPayload, type CustomerComposerPayload } from "@/modules/messaging/service";
 
 /**
@@ -55,5 +56,23 @@ export async function logMessageEventAction(slug: string, raw: unknown): Promise
   } catch (e) {
     if (!isAppError(e)) logger.error("action.unhandled_error", e, { action: "whatsapp.log" });
     return { ok: false };
+  }
+}
+
+export type AvailabilityShareResult =
+  | { ok: true; result: Awaited<ReturnType<typeof prepareAvailabilityShare>> }
+  | { ok: false; message: string };
+
+/**
+ * Horarios libres para compartir (V2 etapa G). Solo lectura: no reserva, no bloquea y no registra
+ * nada; el mensaje no lleva datos de clientes ni enlaces privados (solo el enlace público).
+ */
+export async function prepareAvailabilityShareAction(slug: string, raw: unknown): Promise<AvailabilityShareResult> {
+  try {
+    const { ctx, tenant } = await requireTenant(slug, "booking.read");
+    return { ok: true, result: await prepareAvailabilityShare(ctx, tenant, raw, new Date()) };
+  } catch (e) {
+    if (!isAppError(e)) logger.error("action.unhandled_error", e, { action: "whatsapp.availability" });
+    return { ok: false, message: toPublicError(e).body.message };
   }
 }

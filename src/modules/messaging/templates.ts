@@ -5,6 +5,7 @@ import {
   firstName,
   GENERAL_KINDS,
   money,
+  SHARE_KINDS,
   type GeneralData,
   type MessageData,
   type MessageKind,
@@ -51,6 +52,10 @@ export const VARIABLES = {
   mapa: "Enlace al mapa",
   enlace: "Enlace privado de la reserva",
   enlace_publico: "Enlace para reservar",
+  emoji: "Emoji del deporte elegido",
+  fecha: "Hoy, Mañana o Sábado 5/12",
+  horarios: "Horarios elegidos, agrupados por cancha",
+  duracion: "Duración de los turnos",
 } as const;
 export type VariableName = keyof typeof VARIABLES;
 
@@ -79,6 +84,8 @@ export const KIND_VARIABLES: Record<MessageKind, VariableName[]> = {
   "contacto-general": [...COMMON, "enlace_publico"],
   "enlace-publico": [...COMMON, "enlace_publico"],
   "ubicacion-general": [...COMMON, "direccion", "mapa"],
+  // Para compartir con cualquiera (también grupos): sin datos de clientes ni enlaces privados.
+  disponibilidad: ["complejo", "emoji", "fecha", "horarios", "duracion", "direccion", "mapa", "enlace_publico"],
 };
 
 /** Texto inicial del editor: equivalente editable del mensaje predeterminado. */
@@ -102,9 +109,10 @@ export const DEFAULT_TEMPLATES: Record<MessageKind, string> = {
   "contacto-general": "{saludo_corto} Te escribimos de {complejo}.",
   "enlace-publico": "{saludo} Podés ver los horarios disponibles y reservar en {complejo} desde acá:\n{enlace_publico}",
   "ubicacion-general": "{saludo} Te pasamos la ubicación de {complejo}:\n{direccion}\n{mapa}",
+  disponibilidad: "{emoji} ¡Turnos disponibles en {complejo}!\n📅 {fecha}[ · turnos de {duracion}]\n\n{horarios}\n\nLa disponibilidad puede cambiar: el turno queda confirmado recién al reservarlo.\nReservá tu turno acá:\n{enlace_publico}",
 };
 
-export const EDITABLE_KINDS: MessageKind[] = [...BOOKING_KINDS, ...GENERAL_KINDS];
+export const EDITABLE_KINDS: MessageKind[] = [...BOOKING_KINDS, ...GENERAL_KINDS, ...SHARE_KINDS];
 
 export type TemplateIssue = { code: "EMPTY" | "TOO_LONG" | "UNKNOWN_VARIABLE" | "NOT_ALLOWED" | "BRACKETS" | "CONTROL_CHARS"; detail?: string };
 
@@ -147,7 +155,7 @@ export const ISSUE_MESSAGE: Record<TemplateIssue["code"], (d?: string) => string
   CONTROL_CHARS: () => "El mensaje tiene caracteres no permitidos.",
 };
 
-type Values = Partial<Record<VariableName, string | null>>;
+export type Values = Partial<Record<VariableName, string | null>>;
 
 /**
  * Arma el mensaje: reemplaza variables en una sola pasada; un segmento [ … ] con alguna variable
@@ -262,9 +270,9 @@ export function generalValues(g: GeneralData): Values {
 }
 
 /** Solo se pasan al armado las variables que el tipo admite (defensa adicional). */
-export function renderForKind(kind: MessageKind, body: string, values: Values): string {
+export function renderForKind(kind: MessageKind, body: string, values: Values, max = 1200): string {
   const allowed = new Set<string>(KIND_VARIABLES[kind]);
   const filtered: Values = {};
   for (const [k, v] of Object.entries(values)) if (allowed.has(k)) (filtered as Record<string, string | null | undefined>)[k] = v;
-  return renderTemplate(body, filtered);
+  return renderTemplate(body, filtered, max);
 }
