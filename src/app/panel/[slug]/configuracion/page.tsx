@@ -34,6 +34,7 @@ export default async function ConfigPage({ params }: { params: Promise<{ slug: s
       items: [
         { href: `${b}/cobros`, title: "Datos de cobro", text: "Alias, CBU/CVU, seña y plazos para transferir y verificar.", icon: "wallet" },
         { href: `${b}/ajustes`, title: "Reglas de reserva", text: "Aprobación, anticipación, cancelación online, datos públicos y avisos por email.", icon: "settings" },
+        { href: `${b}/configuracion/mensajes`, title: "Mensajes de WhatsApp", text: "Textos de cada mensaje con los datos de la reserva: editar, previsualizar y restaurar.", icon: "chat" },
       ],
     },
     {

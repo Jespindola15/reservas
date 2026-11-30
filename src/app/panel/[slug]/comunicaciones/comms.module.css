@@ -1,0 +1,13 @@
+.tabs { display: flex; gap: 0.4rem; flex-wrap: wrap; margin: 0 0 1rem; }
+.tab, .tabActive {
+  display: inline-flex; align-items: center; gap: 0.4rem; min-height: 40px; padding: 0 0.9rem; border-radius: 999px;
+  border: 1px solid var(--border); text-decoration: none; color: var(--text-muted); font-weight: 600; font-size: 0.9rem;
+}
+.tabActive { background: var(--lime-soft); border-color: rgb(160 248 2 / 35%); color: var(--lime); }
+.filters { display: grid; gap: 0.75rem; grid-template-columns: repeat(auto-fit, minmax(min(100%, 170px), 1fr)); align-items: end; margin-bottom: 1rem; }
+.row { display: flex; align-items: center; gap: var(--sp-2); padding-right: var(--sp-2); border-bottom: 1px solid var(--border); }
+.row > a { flex: 1 1 auto; min-width: 0; display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1) var(--sp-3); padding: 12px var(--sp-4); color: var(--text); text-decoration: none; }
+.row > a > :first-child { flex: 1 1 200px; min-width: 0; }
+.last { font-size: var(--fs-sm); color: var(--text-muted); }
+.sent { color: var(--lime); }
+.group { margin-bottom: var(--sp-5); }

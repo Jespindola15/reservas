@@ -321,6 +321,8 @@ model Tenant {
   reviewReports        ReviewReport[]
   dailyViews           TenantDailyView[]
 
+  messageTemplates MessageTemplate[]
+  messageEvents    MessageEvent[]
   @@map("tenants")
 }
 
@@ -481,6 +483,7 @@ model Customer {
   bookings Booking[]
   series   BookingSeries[]
 
+  messageEvents MessageEvent[]
   @@unique([tenantId, id])
   @@unique([tenantId, contactKey])
   @@map("customers")
@@ -555,6 +558,7 @@ model Booking {
   incidents  PaymentIncident[]
   review     Review?
 
+  messageEvents MessageEvent[]
   @@unique([tenantId, id])
   @@unique([tenantId, code])
   @@unique([tenantId, idempotencyKey])
@@ -1011,4 +1015,43 @@ model InboxNotification {
   @@index([tenantId, readAt, createdAt])
   @@index([userId, readAt, createdAt])
   @@map("inbox_notifications")
+}
+
+/// V2 etapa F: plantilla de mensaje personalizada por complejo (si no hay fila, se usa el texto predeterminado).
+model MessageTemplate {
+  id              String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  tenantId        String   @map("tenant_id") @db.Uuid
+  kind            String
+  /// Texto con variables {nombre}, {enlace}, … y segmentos opcionales [ … ]. Máx. 1000 caracteres.
+  body            String
+  updatedByUserId String?  @map("updated_by_user_id") @db.Uuid
+  createdAt       DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt       DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+
+  @@unique([tenantId, kind])
+  @@map("message_templates")
+}
+
+/// V2 etapa F: historial de comunicaciones. PREPARED = copiado; OPENED = se pidió abrir WhatsApp
+/// (no es un envío); MARKED_SENT = marcado a mano como enviado. No guarda texto ni teléfono.
+model MessageEvent {
+  id          String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  tenantId    String   @map("tenant_id") @db.Uuid
+  bookingId   String?  @map("booking_id") @db.Uuid
+  customerId  String?  @map("customer_id") @db.Uuid
+  kind        String
+  status      String
+  channel     String   @default("WHATSAPP")
+  actorUserId String?  @map("actor_user_id") @db.Uuid
+  createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  tenant   Tenant    @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  booking  Booking?  @relation(fields: [tenantId, bookingId], references: [tenantId, id], onDelete: Cascade)
+  customer Customer? @relation(fields: [tenantId, customerId], references: [tenantId, id], onDelete: Cascade)
+
+  @@index([tenantId, createdAt])
+  @@index([tenantId, bookingId])
+  @@map("message_events")
 }

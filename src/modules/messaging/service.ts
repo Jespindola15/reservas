@@ -20,6 +20,7 @@ import {
   type MessageData,
   type MessageKind,
 } from "./booking-messages";
+import { bookingValues, generalValues, renderForKind } from "./templates";
 
 type TenantInfo = { slug: string; name: string; timezone: string; currency?: string | null };
 
@@ -30,6 +31,8 @@ export type ComposerPayload = {
   booking: { id: string; code: string; label: string } | null;
   suggested: MessageKind;
   messages: { kind: MessageKind; label: string; text: string }[];
+  /** Último paso registrado para esta reserva (para no contactar dos veces sin darse cuenta). */
+  last?: { kind: string; status: string; at: string } | null;
 };
 
 export type CustomerComposerPayload = ComposerPayload & {
@@ -167,6 +170,11 @@ export async function prepareBookingMessages(
     };
     const kinds = availableKinds(data);
     const parsed = parsePhone(b.customerPhone, countryForTenant(tenant));
+    // Plantillas del complejo (V2-F): si hay una personalizada, se arma con ella; si no, el texto del sistema.
+    const custom = new Map((await tx.messageTemplate.findMany({ where: { tenantId: ctx.tenantId }, select: { kind: true, body: true } })).map((t) => [t.kind, t.body]));
+    const values = custom.size ? bookingValues(data, now) : null;
+    const textFor = (k: (typeof kinds)[number]) => (custom.has(k) && values ? renderForKind(k, custom.get(k)!, values) : buildMessage(k, data, now));
+    const lastEvent = await tx.messageEvent.findFirst({ where: { tenantId: ctx.tenantId, bookingId: b.id }, orderBy: { createdAt: "desc" }, select: { kind: true, status: true, createdAt: true } });
     return {
       bookingId: b.id,
       code: b.code,
@@ -175,7 +183,8 @@ export async function prepareBookingMessages(
       recipient: recipientOf(b.customerName, b.customerPhone, tenant),
       booking: { id: b.id, code: b.code, label: `${formatLocalDateTime(b.startsAt, tenant.timezone)} · ${b.court.name} · ${OPERATIONAL_LABEL[op]}` },
       suggested: pickSuggested(kinds, prefer),
-      messages: kinds.map((kind) => ({ kind, label: MESSAGE_LABEL[kind], text: buildMessage(kind, data, now) })),
+      messages: kinds.map((kind) => ({ kind, label: MESSAGE_LABEL[kind], text: textFor(kind) })),
+      last: lastEvent ? { kind: lastEvent.kind, status: lastEvent.status, at: lastEvent.createdAt.toISOString() } : null,
     };
   });
 }
@@ -194,6 +203,8 @@ export async function prepareCustomerMessages(ctx: TenantContext, tenant: Tenant
     const loc = locationOf(t);
     const g = { customerName: c.name, complexName: tenant.name, address: loc.address, locationUrl: loc.url, publicUrl: publicTenantUrl(tenant.slug) };
     const kinds = generalKinds(g);
+    const custom = new Map((await tx.messageTemplate.findMany({ where: { tenantId: ctx.tenantId }, select: { kind: true, body: true } })).map((t) => [t.kind, t.body]));
+    const values = generalValues(g);
     const select = { id: true, startsAt: true, status: true, expiresAt: true, endsAt: true, court: { select: { name: true } } } as const;
     const upcoming = await tx.booking.findMany({ where: { tenantId: ctx.tenantId, customerId: c.id, endsAt: { gt: now } }, orderBy: { startsAt: "asc" }, take: 10, select });
     const past = await tx.booking.findMany({ where: { tenantId: ctx.tenantId, customerId: c.id, endsAt: { lte: now } }, orderBy: { startsAt: "desc" }, take: 10, select });
@@ -202,7 +213,7 @@ export async function prepareCustomerMessages(ctx: TenantContext, tenant: Tenant
       recipient: recipientOf(c.name, c.phone, tenant),
       booking: null,
       suggested: kinds[0]!,
-      messages: kinds.map((kind) => ({ kind, label: MESSAGE_LABEL[kind], text: buildGeneralMessage(kind, g) })),
+      messages: kinds.map((kind) => ({ kind, label: MESSAGE_LABEL[kind], text: custom.has(kind) ? renderForKind(kind, custom.get(kind)!, values) : buildGeneralMessage(kind, g) })),
       bookings: [...upcoming, ...past].map((b) => ({
         id: b.id,
         label: `${formatLocalDateTime(b.startsAt, tenant.timezone)} · ${b.court.name} · ${OPERATIONAL_LABEL[operationalState(b, now)]}`,

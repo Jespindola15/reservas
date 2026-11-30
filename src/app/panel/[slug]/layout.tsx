@@ -41,6 +41,7 @@ export default async function PanelLayout({ children, params }: { children: Reac
         { href: `${b}/reservas`, label: "Reservas", icon: "list" },
         { href: `${b}/transferencias`, label: "Transferencias", icon: "transfer", count: badges.transfers + badges.incidents },
         { href: `${b}/clientes`, label: "Clientes", icon: "users" },
+        { href: `${b}/comunicaciones`, label: "Comunicaciones", icon: "chat" },
         ...(can("stats.read")
           ? ([
               { href: `${b}/finanzas`, label: "Finanzas", icon: "finance" },

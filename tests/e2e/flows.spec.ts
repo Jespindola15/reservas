@@ -1155,3 +1155,84 @@ test("V2-E: cliente con varias reservas, mensajes generales sin datos privados, 
   const sw = await page.evaluate(() => document.documentElement.scrollWidth);
   expect(sw).toBeLessThanOrEqual(390);
 });
+
+// ---------------------------------------------------------------------------- V2 etapa F
+test("V2-F: plantilla personalizada con vista previa, historial (copiado, abierto, marcado) y centro de comunicaciones", async ({ page, request, context, browser }) => {
+  const DS = "complejo-deportivo-sur";
+  // Nunca se contacta un número real: wa.me se intercepta y responde vacío.
+  await context.route("https://wa.me/**", (r) => r.fulfill({ status: 200, contentType: "text/html", body: "<title>wa.me interceptado</title>" }));
+  await context.grantPermissions(["clipboard-read", "clipboard-write"]);
+  await login(page, "duenio@deportivo-sur.example.com", OWNER_PW);
+  await page.waitForURL("**/panel/**");
+  await setupDeportivoTransfers(page);
+
+  // 1) Plantilla de "Contacto": validación en vivo, vista previa y guardado
+  await page.goto(`/panel/${DS}/configuracion`);
+  await page.getByRole("link", { name: /Mensajes de WhatsApp/ }).click();
+  await page.getByRole("navigation", { name: "Mensajes" }).getByRole("button", { name: /^Contacto$/ }).click();
+  const body = page.getByLabel("Texto del mensaje");
+  await body.fill("Hola {telefono}");
+  await expect(page.getByText("La variable {telefono} no existe.")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Guardar mensaje" })).toBeDisabled();
+  await body.fill("{saludo} Te escribimos de {complejo} por {turno}.\nDirección: {direccion}\n{enlace}");
+  await expect(page.locator("pre")).toContainText("¡Hola, Nicolás! Te escribimos de Complejo Deportivo Sur por Cancha 2,");
+  await page.getByRole("button", { name: "Guardar mensaje" }).click();
+  await expect(page.getByText("Mensaje guardado. Se usa desde ahora en todos los redactores.")).toBeVisible();
+  await expect(page.getByRole("navigation", { name: "Mensajes" }).getByRole("button", { name: /^Contacto\s*(Personalizado)?$/ })).toContainText("Personalizado");
+
+  // 2) El redactor usa la plantilla con datos reales y registra cada paso (sin llamarlo "enviado")
+  const bk = (await apiBook(request, DS, 0, 14)).json;
+  await page.goto(`/panel/${DS}/reservas?q=${bk.code}`);
+  await page.getByRole("table").getByRole("link").first().click();
+  await expect(page.getByRole("heading", { name: "Pagos y señas" })).toBeVisible();
+  await page.getByRole("button", { name: "Preparar mensaje de WhatsApp para Persona 14" }).click();
+  const dlg = page.getByRole("dialog", { name: "Mensaje para Persona 14" });
+  await dlg.getByRole("radio", { name: "Contacto" }).click();
+  const text = await dlg.getByLabel(/^Mensaje/).inputValue();
+  expect(text).toMatch(new RegExp(`^¡Hola, Persona! Te escribimos de Complejo Deportivo Sur por .+, mañana de \\d\\d:\\d\\d a \\d\\d:\\d\\d\\.\\nDirección: Calle Falsa 123\\nhttp.*/${DS}/reserva/${bk.code}\\?t=`));
+  await dlg.getByRole("button", { name: "Copiar mensaje" }).click();
+  await expect(dlg.getByText("Mensaje copiado.")).toBeVisible();
+  const popup = context.waitForEvent("page");
+  await dlg.getByRole("link", { name: "Abrir WhatsApp" }).click();
+  await (await popup).close();
+  await expect(dlg.getByText("Se abrió WhatsApp. Si lo enviaste, podés dejarlo registrado.")).toBeVisible();
+  await expect(dlg.getByText(/^Enviado|fue enviado/)).toHaveCount(0);
+  await dlg.getByRole("button", { name: "Marcar como enviado" }).click();
+  await expect(dlg.getByText("Marcado como enviado.")).toBeVisible();
+  await dlg.getByRole("button", { name: "Cerrar" }).click();
+
+  // 3) Centro de comunicaciones: historial con los tres estados y "Para contactar" con el último registro
+  await page.getByRole("link", { name: /^Comunicaciones/ }).first().click();
+  await page.getByRole("link", { name: "Historial" }).click();
+  const rows = page.getByRole("row").filter({ hasText: "Persona 14" });
+  await expect(rows).toHaveCount(3);
+  await expect(rows.nth(0)).toContainText("Marcado como enviado");
+  await expect(rows.nth(1)).toContainText("WhatsApp abierto (sin confirmar envío)");
+  await expect(rows.nth(2)).toContainText("Preparado (copiado)");
+  await page.getByLabel("Estado").selectOption("OPENED");
+  await page.getByRole("button", { name: "Filtrar" }).click();
+  await expect(page.getByRole("row").filter({ hasText: "Persona 14" })).toHaveCount(1);
+  await page.getByRole("link", { name: "Para contactar" }).click();
+  const sena = page.getByRole("region", { name: "Esperan la seña" });
+  await expect(sena.getByRole("listitem").filter({ hasText: "Persona 14" })).toContainText("Marcado como enviado · Contacto");
+
+  // 4) Restaurar el texto predeterminado
+  await page.goto(`/panel/${DS}/configuracion/mensajes`);
+  await page.getByRole("navigation", { name: "Mensajes" }).getByRole("button", { name: /^Contacto\s*(Personalizado)?$/ }).click();
+  await page.getByRole("button", { name: "Restaurar predeterminado" }).click();
+  await page.getByRole("dialog").getByRole("button", { name: "Sí, restaurar" }).click();
+  await expect(page.getByText("Se restauró el texto predeterminado.")).toBeVisible();
+
+  // 5) El personal no administra plantillas (otro complejo, rol con menos permisos)
+  const staff = await browser.newPage();
+  await staff.goto("/login");
+  await staff.getByLabel("Email").fill("staff@futbol-norte.example.com");
+  await staff.getByLabel("Contraseña").fill(OWNER_PW);
+  await staff.getByRole("button", { name: "Ingresar" }).click();
+  await staff.waitForURL("**/panel/**");
+  const res = await staff.goto("/panel/futbol-norte/configuracion/mensajes");
+  expect(res?.status()).toBe(404);
+  await staff.goto("/panel/futbol-norte/comunicaciones");
+  await expect(staff.getByRole("heading", { level: 1, name: "Comunicaciones" })).toBeVisible();
+  await staff.close();
+});

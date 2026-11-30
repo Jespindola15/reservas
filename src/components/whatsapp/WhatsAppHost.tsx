@@ -2,7 +2,9 @@
 
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 import ui from "@/components/ui.module.css";
-import { prepareWhatsAppAction, type WhatsAppResult } from "@/app/panel/[slug]/whatsapp-actions";
+import { logMessageEventAction, prepareWhatsAppAction, type WhatsAppResult } from "@/app/panel/[slug]/whatsapp-actions";
+import { MESSAGE_LABEL, type MessageKind } from "@/modules/messaging/booking-messages";
+import { EVENT_STATUS_LABEL, type EventStatus } from "@/modules/messaging/event-labels";
 import { OPEN_WHATSAPP_EVENT, type OpenWhatsAppDetail } from "./events";
 import styles from "./composer.module.css";
 
@@ -39,9 +41,12 @@ export function WhatsAppHost() {
   const [kind, setKind] = useState("");
   const [text, setText] = useState("");
   const [copied, setCopied] = useState<"ok" | "fail" | null>(null);
+  /** Después de abrir WhatsApp: ofrecer marcarlo como enviado (nunca se asume). */
+  const [opened, setOpened] = useState<"opened" | "marked" | null>(null);
 
   const show = useCallback((p: Payload) => {
     setPayload(p);
+    setOpened(null);
     const m = p.messages.find((x) => x.kind === p.suggested) ?? p.messages[0];
     setKind(m?.kind ?? "");
     setText(m?.text ?? "");
@@ -93,6 +98,12 @@ export function WhatsAppHost() {
     [number, text],
   );
 
+  // Historial (V2-F): a qué se refiere el mensaje — la reserva o, en "General", el cliente.
+  const target = payload?.booking ? { bookingId: payload.booking.id } : customer ? { customerId: customer.customerId } : null;
+  const log = (status: EventStatus) => {
+    if (target) void logMessageEventAction(slug, { ...target, kind, status }).catch(() => undefined);
+  };
+
   const choose = (k: string) => {
     if (k === kind) return;
     if (edited && !window.confirm("Cambiaste el texto. ¿Reemplazarlo por el otro mensaje?")) return;
@@ -112,9 +123,11 @@ export function WhatsAppHost() {
     try {
       await navigator.clipboard.writeText(text);
       setCopied("ok");
+      log("PREPARED");
     } catch {
       (document.getElementById(textId) as HTMLTextAreaElement | null)?.select();
       setCopied("fail");
+      log("PREPARED");
     }
   };
 
@@ -144,6 +157,11 @@ export function WhatsAppHost() {
       {payload && r && !loading ? (
         <>
           {payload.booking ? <p className={`${ui.faint} ${styles.note}`}>Reserva {payload.booking.code} · {payload.booking.label}</p> : null}
+          {"last" in payload && payload.last ? (
+            <p className={`${ui.alert} ${ui.alertInfo} ${styles.note}`}>
+              Último registro: {EVENT_STATUS_LABEL[payload.last.status as EventStatus] ?? payload.last.status} · {MESSAGE_LABEL[payload.last.kind as MessageKind] ?? payload.last.kind} · {new Date(payload.last.at).toLocaleString("es-AR", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" })}
+            </p>
+          ) : null}
           {r.number ? (
             <p className={ui.muted}>Se abre WhatsApp con el texto para <strong>+{r.number}</strong>. Revisalo y tocá Enviar en WhatsApp.</p>
           ) : (
@@ -175,12 +193,20 @@ export function WhatsAppHost() {
             </p>
           ) : null}
           <p className={`${ui.faint} ${styles.note}`}>TURNUP no envía mensajes: abrir WhatsApp no significa que se haya enviado.</p>
+          {opened ? (
+            <p role="status" className={`${ui.alert} ${opened === "marked" ? ui.alertOk : ui.alertInfo} ${styles.notice}`}>
+              {opened === "marked" ? <span>Marcado como enviado.</span> : <>
+                <span>Se abrió WhatsApp. Si lo enviaste, podés dejarlo registrado.</span>
+                <button type="button" className={`${ui.button} ${ui.buttonSmall} ${ui.buttonSecondary}`} onClick={() => { log("MARKED_SENT"); setOpened("marked"); }}>Marcar como enviado</button>
+              </>}
+            </p>
+          ) : null}
         </>
       ) : null}
 
       <div className={ui.dialogActions}>
         {payload && !loading ? <button type="button" className={`${ui.button} ${ui.buttonSecondary}`} onClick={copy} disabled={!text.trim()}>Copiar mensaje</button> : null}
-        {href && !loading ? <a className={ui.button} href={href} target="_blank" rel="noopener noreferrer" onClick={close}>Abrir WhatsApp</a> : null}
+        {href && !loading ? <a className={ui.button} href={href} target="_blank" rel="noopener noreferrer" onClick={() => { log("OPENED"); setOpened("opened"); }}>Abrir WhatsApp</a> : null}
       </div>
     </dialog>
   );
