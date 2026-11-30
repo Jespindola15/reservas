@@ -10,7 +10,7 @@ import { formatMoney } from "@/modules/booking/pricing";
 import { formatLocalDateTime } from "@/modules/booking/time";
 import { getCustomer } from "@/modules/customers/service";
 import { BookingStates } from "@/components/status/BookingStates";
-import { countryForTenant, whatsappLink } from "@/lib/contact/whatsapp";
+import { WhatsAppButton } from "@/components/whatsapp/WhatsAppButton";
 import { saveCustomerNotesAction } from "../../actions";
 
 export const metadata: Metadata = { title: "Cliente" };
@@ -54,9 +54,7 @@ export default async function CustomerPage({ params }: { params: Promise<{ slug:
         <section className={ui.card} aria-labelledby="contacto">
           <div className={ui.cardHeader}><h2 id="contacto">Contacto</h2></div>
           <p>{c.phone ? <a href={`tel:${c.phone.replace(/[^0-9+]/g, "")}`}>{c.phone}</a> : "Sin teléfono"}</p>
-          {c.phone && whatsappLink(c.phone, undefined, countryForTenant(access.tenant)) ? (
-            <p><a className={`${ui.button} ${ui.buttonSecondary} ${ui.buttonSmall}`} href={whatsappLink(c.phone, undefined, countryForTenant(access.tenant))!} target="_blank" rel="noopener noreferrer">Escribir por WhatsApp</a></p>
-          ) : null}
+          <p><WhatsAppButton slug={slug} customerId={c.id} name={c.name} label="Escribir por WhatsApp" small /></p>
           <p className={ui.muted}>{c.email ?? "Sin email"}</p>
           <p className={ui.faint}>Cliente desde {formatLocalDateTime(c.createdAt, tz)}</p>
           {hasPermission(access.role, "booking.manage") ? (

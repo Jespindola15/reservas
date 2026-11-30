@@ -3,3 +3,5 @@
 .meta { display: flex; justify-content: space-between; align-items: center; gap: var(--sp-3); }
 .link { background: none; border: 0; padding: 0; color: var(--lime); font: inherit; font-size: var(--fs-sm); cursor: pointer; text-decoration: underline; min-height: 32px; }
 .note { margin: var(--sp-2) 0 0; }
+.notice { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-3); flex-wrap: wrap; margin-bottom: var(--sp-4); }
+.noticeActions { display: flex; gap: var(--sp-2); flex-wrap: wrap; }

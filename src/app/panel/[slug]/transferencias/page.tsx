@@ -5,7 +5,9 @@ import { ActionForm } from "@/components/ActionForm";
 import { FilterBar } from "@/components/FilterBar";
 import ui from "@/components/ui.module.css";
 import { requireTenantPage } from "@/lib/auth/page";
-import { countryForTenant, whatsappLink } from "@/lib/contact/whatsapp";
+import { WhatsAppButton } from "@/components/whatsapp/WhatsAppButton";
+import { SuccessNotice } from "@/components/whatsapp/SuccessNotice";
+import { bookingRefByCode } from "@/modules/messaging/service";
 import { hasPermission } from "@/modules/access/authorize";
 import { formatMoney } from "@/modules/booking/pricing";
 import { formatLocalDateTime, formatLocalTime } from "@/modules/booking/time";
@@ -41,6 +43,11 @@ export default async function TransfersPage({ params, searchParams }: { params: 
   const canVerify = hasPermission(role, "payments.verify");
   const data = await listTransferQueue(ctx, { estado: sp.estado, q: sp.q, cancha: sp.cancha, fecha: sp.fecha });
   const tz = tenant.timezone;
+  // Avisos tras aprobar/rechazar: solo si la reserva quedó realmente en ese estado.
+  const vRef = sp.verificada ? await bookingRefByCode(ctx, sp.verificada) : null;
+  const verified = vRef && (vRef.status === "CONFIRMED" || vRef.status === "COMPLETED") && vRef.paymentStatus === "VERIFIED" ? vRef : null;
+  const rRef = sp.rechazada ? await bookingRefByCode(ctx, sp.rechazada) : null;
+  const rejected = rRef && rRef.status === "REJECTED" ? rRef : null;
   const tabHref = (key: string) => `?${new URLSearchParams({ estado: key, ...(sp.q ? { q: sp.q } : {}), ...(sp.cancha ? { cancha: sp.cancha } : {}), ...(sp.fecha ? { fecha: sp.fecha } : {}) }).toString()}`;
 
   return (
@@ -54,8 +61,21 @@ export default async function TransfersPage({ params, searchParams }: { params: 
         {hasPermission(role, "payments.configure") ? <Link className={`${ui.button} ${ui.buttonSecondary}`} href={`/panel/${slug}/cobros`}>Datos de cobro</Link> : null}
       </header>
 
-      {sp.verificada && /^[A-Z0-9]{6,12}$/.test(sp.verificada) ? <p role="status" className={`${ui.alert} ${ui.alertOk}`}>Pago verificado. La reserva {sp.verificada} quedó confirmada y avisamos al jugador.</p> : null}
-      {sp.rechazada && /^[A-Z0-9]{6,12}$/.test(sp.rechazada) ? <p role="status" className={`${ui.alert} ${ui.alertInfo}`}>Reserva {sp.rechazada} rechazada. El horario quedó libre.</p> : null}
+      {verified ? (
+        <SuccessNotice
+          text={`Pago verificado. La reserva ${sp.verificada} quedó confirmada y avisamos al jugador.`}
+          closeHref={`/panel/${slug}/transferencias`}
+          whatsapp={{ slug, bookingId: verified.id, prefer: "transferencia-aprobada", name: verified.customerName }}
+        />
+      ) : null}
+      {rejected ? (
+        <SuccessNotice
+          tone="info"
+          text={`Reserva ${sp.rechazada} rechazada. El horario quedó libre.`}
+          closeHref={`/panel/${slug}/transferencias`}
+          whatsapp={{ slug, bookingId: rejected.id, prefer: "transferencia-rechazada", name: rejected.customerName }}
+        />
+      ) : null}
       <nav className={styles.tabs} aria-label="Estado">
         {TABS.map((t) => {
           const count = t.key === "todas" ? null : data.counts[t.key];
@@ -92,7 +112,6 @@ export default async function TransfersPage({ params, searchParams }: { params: 
             {data.bookings.map((b) => {
               const balance = b.priceAmount !== null && b.amountDue !== null ? b.priceAmount - b.amountDue : null;
               const left = b.status === "PENDING" ? remaining(b.expiresAt, data.now) : null;
-              const wa = whatsappLink(b.customerPhone, `Hola ${b.customerName.split(" ")[0]}, te escribimos de ${tenant.name} por tu reserva ${b.code} del ${formatLocalDateTime(b.startsAt, tz)}.`, countryForTenant(tenant));
               const pending = b.status === "PENDING";
               return (
                 <li key={b.id} className={`${ui.card} ${styles.item}`}>
@@ -169,7 +188,7 @@ export default async function TransfersPage({ params, searchParams }: { params: 
                         </details>
                       </>
                     ) : null}
-                    {wa ? <a className={`${ui.button} ${ui.buttonSmall} ${ui.buttonSecondary}`} href={wa} target="_blank" rel="noopener noreferrer">WhatsApp</a> : null}
+                    <WhatsAppButton slug={slug} bookingId={b.id} name={b.customerName} small />
                     <details className={styles.action}>
                       <summary className={`${ui.button} ${ui.buttonSmall} ${ui.buttonGhost}`}>Más acciones</summary>
                       <div className={styles.actions}>

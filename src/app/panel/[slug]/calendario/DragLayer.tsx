@@ -1,6 +1,7 @@
 "use client";
 
 import { useRef, useState } from "react";
+import { openWhatsApp } from "@/components/whatsapp/events";
 import { useRouter } from "next/navigation";
 import ui from "@/components/ui.module.css";
 import type { ActionResult } from "@/lib/actions";
@@ -110,7 +111,11 @@ export function DragLayer(props: {
     <div onDragStart={(e) => e.preventDefault()} onPointerDown={start} onPointerMove={moveP} onPointerUp={end} onPointerCancel={() => { if (drag.current) window.clearTimeout(drag.current.timer); drag.current = null; setGhost(null); }}>
       {msg ? (
         <p role={msg.ok ? "status" : "alert"} className={`${ui.alert} ${msg.ok ? ui.alertOk : ui.alertError}`} style={{ marginBottom: "0.75rem" }}>
-          {msg.message} <button type="button" className={ui.linkButton} onClick={() => setMsg(null)}>Cerrar</button>
+          {msg.message}{" "}
+          {msg.ok && msg.whatsapp ? (
+            <button type="button" className={ui.linkButton} onClick={() => { openWhatsApp(msg.whatsapp!); setMsg(null); }}>Comunicar por WhatsApp</button>
+          ) : null}{" "}
+          <button type="button" className={ui.linkButton} onClick={() => setMsg(null)}>Cerrar</button>
         </p>
       ) : null}
       {props.enabled ? <p className={ui.hint} style={{ marginBottom: "0.5rem" }}>Tip: arrastrá un turno para moverlo (en el celular, mantenelo apretado).</p> : null}

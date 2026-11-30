@@ -6,7 +6,7 @@ import { formatMoney } from "@/modules/booking/pricing";
 import styles from "./settle.module.css";
 import { flash } from "@/components/shell/FlashHost";
 
-type ActionResult = { ok: boolean; message: string } | null;
+import type { ActionResult } from "@/lib/actions";
 
 const METHODS = [
   ["CASH", "Efectivo"],
@@ -35,7 +35,7 @@ export function SettleBalance(props: {
   // deje de dibujar este botón, porque la reserva ya quedó saldada).
   const [state, formAction, pending] = useActionState(async (prev: ActionResult, fd: FormData) => {
     const r = await props.action(prev, fd);
-    if (r?.ok) flash(r.message);
+    if (r?.ok) flash(r.message, r.whatsapp);
     return r;
   }, null);
   const dialogRef = useRef<HTMLDialogElement>(null);

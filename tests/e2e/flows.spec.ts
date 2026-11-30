@@ -1,6 +1,8 @@
 import { expect, test, type APIRequestContext, type Page } from "@playwright/test";
 import { totp } from "../support/totp";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { E2E_ENV } from "../../playwright.config";
+import { SA_STATE_FILE } from "./state";
 
 const OWNER_PW = E2E_ENV.SEED_OWNER_PASSWORD;
 
@@ -19,13 +21,20 @@ async function login(page: Page, email: string, password: string) {
 }
 
 // ---- Superadmin con verificación en dos pasos (obligatoria desde la Fase 3.1) ----
-let saSecret: string | null = null;
-let lastTotpWindow = -1;
-/** Código TOTP de una ventana nueva (no reutiliza el último código usado). */
+// El secreto TOTP y la última ventana usada se guardan en un archivo de la corrida (lo borra
+// global-setup), no en memoria: si una prueba falla, Playwright reinicia el proceso de pruebas y
+// la memoria se pierde, mientras que la base conserva el segundo factor ya activado. Esa pérdida
+// era la causa de las fallas en cadena de las pruebas del superadministrador (Etapa D).
+type SaState = { secret: string | null; lastWindow: number };
+const readSa = (): SaState => (existsSync(SA_STATE_FILE) ? JSON.parse(readFileSync(SA_STATE_FILE, "utf8")) : { secret: null, lastWindow: -1 });
+const writeSa = (st: SaState) => writeFileSync(SA_STATE_FILE, JSON.stringify(st));
+/** Código TOTP de una ventana nueva (no reutiliza el último código usado, ni entre procesos). */
 async function freshTotp(page: Page) {
-  while (Math.floor(Date.now() / 30_000) === lastTotpWindow) await page.waitForTimeout(1000);
-  lastTotpWindow = Math.floor(Date.now() / 30_000);
-  return totp(saSecret!);
+  const st = readSa();
+  if (!st.secret) throw new Error("No hay secreto TOTP del superadministrador guardado en esta corrida");
+  while (Math.floor(Date.now() / 30_000) <= st.lastWindow) await page.waitForTimeout(1000);
+  writeSa({ ...st, lastWindow: Math.floor(Date.now() / 30_000) });
+  return totp(st.secret);
 }
 async function loginSuperadmin(page: Page) {
   await login(page, "superadmin@example.com", E2E_ENV.SEED_SUPERADMIN_PASSWORD);
@@ -42,7 +51,7 @@ async function loginSuperadmin(page: Page) {
     await page.getByLabel("Contraseña actual").fill(E2E_ENV.SEED_SUPERADMIN_PASSWORD);
     await page.getByRole("button", { name: "Continuar" }).click();
     await page.getByText("¿No podés escanear?").click();
-    saSecret = (await page.locator("details code").innerText()).trim();
+    writeSa({ ...readSa(), secret: (await page.locator("details code").innerText()).trim() });
     await page.getByLabel("Ya guardé mis códigos de respaldo").check();
     await page.getByLabel("Código de 6 dígitos").fill(await freshTotp(page));
     await page.getByRole("button", { name: "Activar verificación en dos pasos" }).click();
@@ -676,6 +685,9 @@ test("ubicación: el dueño marca el complejo en el mapa y el jugador ordena por
   await ubic.getByRole("button", { name: "Abrir mapa" }).click();
   const map = ubic.getByLabel(/Mapa: tocá o arrastrá/);
   await expect(map).toBeVisible();
+  // El mapa (Leaflet) se carga aparte: un clic antes de que esté listo se pierde. Esa carrera
+  // era la causa del fallo intermitente de esta prueba en la Etapa D.
+  await expect(map).toHaveAttribute("data-ready", "true");
   await map.click({ position: { x: 150, y: 150 } });
   await expect(ubic.getByText(/Ubicación elegida: -?\d+\.\d{5}, -?\d+\.\d{5}/)).toBeVisible();
   await page.getByRole("button", { name: "Guardar página pública" }).click();
@@ -949,4 +961,197 @@ test("V2-D: WhatsApp con vista previa, edición y enlace privado; el jugador ve 
   await expect(player.getByText("$ 10.000", { exact: false }).first()).toBeVisible();
   await expect(player.getByText("a pagar en el complejo")).toBeVisible();
   await player.close();
+});
+
+// ---------------------------------------------------------------------------- V2 etapa E
+/** Configura cobros por transferencia en Deportivo Sur (idempotente) — el dueño ya inició sesión. */
+async function setupDeportivoTransfers(page: Page) {
+  await page.goto("/panel/complejo-deportivo-sur/cobros");
+  await page.locator('select[name="depositType"]').selectOption("FIXED");
+  await page.getByRole("textbox", { name: /^Valor de la seña/ }).fill("5000");
+  await page.getByRole("textbox", { name: "Alias" }).fill("deportivo.sur");
+  await page.getByRole("textbox", { name: "Titular de la cuenta" }).fill("Deportivo Sur SRL");
+  await page.getByRole("button", { name: "Guardar datos de cobro" }).click();
+  await page.getByRole("button", { name: "Sí, guardar" }).click();
+  await expect(page.getByText("Datos de cobro guardados.")).toBeVisible();
+}
+/** El jugador informa la transferencia desde su enlace privado. */
+async function reportTransfer(browser: import("@playwright/test").Browser, trackingPath: string) {
+  const p = await browser.newPage();
+  await p.goto(trackingPath);
+  await p.getByRole("button", { name: "Ya realicé la transferencia" }).click();
+  await p.getByRole("button", { name: "Sí, ya transferí" }).click();
+  await expect(p.getByText(/Informaste la transferencia/)).toBeVisible();
+  await p.close();
+}
+const waText = async (dlg: import("@playwright/test").Locator) => decodeURIComponent((await dlg.getByRole("link", { name: "Abrir WhatsApp" }).getAttribute("href"))!.split("?text=")[1]!);
+
+test("V2-E: WhatsApp después de aprobar y rechazar transferencias, reprogramar, cobrar parcial y total, y cancelar", async ({ page, request, browser }) => {
+  const DS = "complejo-deportivo-sur";
+  await login(page, "duenio@deportivo-sur.example.com", OWNER_PW);
+  await page.waitForURL("**/panel/**");
+  await setupDeportivoTransfers(page);
+  const a = (await apiBook(request, DS, 0, 11)).json;
+  const r = (await apiBook(request, DS, 0, 12)).json;
+  expect(a.status).toBe("PENDING");
+  await reportTransfer(browser, a.trackingUrl);
+  await reportTransfer(browser, r.trackingUrl);
+
+  // 1) Aprobar la transferencia → aviso + "Comunicar por WhatsApp" con el mensaje de aprobación
+  await page.goto(`/panel/${DS}/transferencias`);
+  const cardA = page.getByRole("listitem").filter({ hasText: a.code });
+  await cardA.getByText("Confirmar pago").click();
+  await cardA.getByRole("button", { name: "Confirmar: el dinero llegó" }).click();
+  await page.getByRole("button", { name: "Sí, verifiqué el pago" }).click();
+  await expect(page.getByText(new RegExp(`Pago verificado. La reserva ${a.code}`))).toBeVisible();
+  await page.getByRole("button", { name: "Comunicar por WhatsApp: Persona 11" }).click();
+  let dlg = page.getByRole("dialog", { name: "Mensaje para Persona 11" });
+  await expect(dlg.getByRole("radio", { name: "Transferencia aprobada" })).toHaveAttribute("aria-checked", "true");
+  let text = await waText(dlg);
+  expect(text).toContain("Verificamos tu transferencia de $ 5.000");
+  expect(text).toMatch(/Total: \$ [\d.]+\. Abonado: \$ 5\.000\. Restante: \$ [\d.]+\./);
+  expect(text).toContain(`/${DS}/reserva/${a.code}?t=`);
+  expect(text).not.toMatch(/Pedido de seña|transferí/);
+  await expect(dlg.getByRole("link", { name: "Abrir WhatsApp" })).toHaveAttribute("href", /^https:\/\/wa\.me\/5491144440011\?text=/);
+  await dlg.getByRole("button", { name: "Cerrar" }).click(); // cerrar no deshace nada
+  await expect(dlg).toBeHidden();
+
+  // 2) Rechazar la otra → mensaje de transferencia rechazada (no "cancelada"), con el motivo
+  const cardR = page.getByRole("listitem").filter({ hasText: r.code });
+  await cardR.getByText("Rechazar", { exact: true }).click();
+  await cardR.getByLabel("Motivo (lo ve el jugador)").fill("No recibimos la transferencia");
+  await cardR.getByRole("button", { name: "Rechazar reserva" }).click();
+  await page.getByRole("button", { name: "Sí, rechazar" }).click();
+  await expect(page.getByText(`Reserva ${r.code} rechazada. El horario quedó libre.`)).toBeVisible();
+  await page.getByRole("button", { name: "Comunicar por WhatsApp: Persona 12" }).click();
+  dlg = page.getByRole("dialog", { name: "Mensaje para Persona 12" });
+  await expect(dlg.getByRole("radio", { name: "Transferencia rechazada" })).toHaveAttribute("aria-checked", "true");
+  text = await waText(dlg);
+  expect(text).toContain("No pudimos verificar la transferencia");
+  expect(text).toContain("Motivo: No recibimos la transferencia.");
+  expect(text).not.toMatch(/cancelad|devoluci/i);
+  await dlg.getByRole("button", { name: "Cerrar" }).click();
+
+  // 3) Reprogramar desde el detalle → "Antes / Ahora" con datos de la operación
+  await page.goto(`/panel/${DS}/reservas?q=${a.code}`);
+  await page.getByRole("table").getByRole("link").first().click();
+  await expect(page.getByRole("heading", { name: "Pagos y señas" })).toBeVisible();
+  const avail = await (await request.get(`/api/public/${DS}/availability?date=${tomorrow()}&duration=60`)).json();
+  const free = avail.courts[0].slots.filter((s: { available: boolean }) => s.available)[0];
+  const hora = new Intl.DateTimeFormat("es-AR", { timeZone: "America/Argentina/Buenos_Aires", hour: "2-digit", minute: "2-digit", hour12: false }).format(new Date(free.startsAt));
+  await page.getByLabel("Hora").fill(hora);
+  await page.getByRole("button", { name: "Mover reserva" }).click();
+  await page.getByRole("dialog").getByRole("button", { name: "Mover reserva" }).click();
+  await expect(page.getByText("Reserva reprogramada.")).toBeVisible();
+  await page.getByRole("button", { name: "Comunicar por WhatsApp: Persona 11" }).click();
+  dlg = page.getByRole("dialog", { name: "Mensaje para Persona 11" });
+  await expect(dlg.getByRole("radio", { name: "Reprogramación" })).toHaveAttribute("aria-checked", "true");
+  text = await waText(dlg);
+  expect(text).toMatch(/Antes: .*mañana de \d\d:\d\d a \d\d:\d\d\./);
+  expect(text).toMatch(new RegExp(`Ahora: .+, mañana de ${hora} a`));
+  expect(text).toContain(`/reserva/${a.code}?t=`); // mismo enlace privado
+  await dlg.getByRole("button", { name: "Cerrar" }).click();
+
+  // 4) Pago parcial → aviso global con WhatsApp; el mensaje no lo presenta como completo
+  await page.getByText("Registrar otro pago (seña, pago parcial o devolución)").click();
+  await page.getByLabel("Importe ($)").fill("1000");
+  await page.getByRole("button", { name: "Registrar", exact: true }).click();
+  const toast = page.getByRole("status").filter({ hasText: "Pago registrado." });
+  await expect(toast).toBeVisible();
+  await toast.getByRole("button", { name: "Comunicar por WhatsApp" }).click();
+  dlg = page.getByRole("dialog", { name: "Mensaje para Persona 11" });
+  await expect(dlg.getByRole("radio", { name: "Pago parcial" })).toHaveAttribute("aria-checked", "true");
+  text = await waText(dlg);
+  expect(text).toContain("Registramos tu pago de $ 1.000");
+  expect(text).toMatch(/Abonado: \$ 6\.000\. Restante: \$ [\d.]+\./);
+  expect(text).not.toMatch(/totalmente|completo/i);
+  await dlg.getByRole("button", { name: "Cerrar" }).click();
+
+  // 5) Cobro total → aviso con WhatsApp; cerrar el redactor no revierte el cobro
+  await page.getByRole("region", { name: "Pagos y señas" }).getByRole("button", { name: /^Marcar como totalmente pagado: registrar/ }).click();
+  const settle = page.getByRole("dialog", { name: /¿Registrar el saldo de/ });
+  await settle.getByRole("button", { name: /^Registrar \$/ }).click();
+  const toast2 = page.getByRole("status").filter({ hasText: /Listo: se registraron/ });
+  await expect(toast2).toBeVisible();
+  await toast2.getByRole("button", { name: "Comunicar por WhatsApp" }).click();
+  dlg = page.getByRole("dialog", { name: "Mensaje para Persona 11" });
+  await expect(dlg.getByRole("radio", { name: "Pago completo" })).toHaveAttribute("aria-checked", "true");
+  text = await waText(dlg);
+  expect(text).toContain("Confirmamos que tu reserva en Complejo Deportivo Sur está totalmente abonada.");
+  expect(text).toContain("Saldo pendiente: $ 0.");
+  await dlg.getByRole("button", { name: "Cerrar" }).click();
+  await page.reload();
+  await expect(page.getByText("Totalmente pagada").first()).toBeVisible();
+  await expect(page.getByText(/Saldo total/).first()).toBeVisible();
+
+  // 6) Cancelar → mensaje de cancelación; nunca habla de devoluciones sin registro
+  await page.getByRole("button", { name: "Cancelar reserva" }).click();
+  await page.getByRole("dialog").getByRole("button", { name: "Sí, cancelar" }).click();
+  await expect(page.getByText("Reserva cancelada. El turno quedó libre.")).toBeVisible();
+  await page.getByRole("button", { name: "Comunicar por WhatsApp: Persona 11" }).click();
+  dlg = page.getByRole("dialog", { name: "Mensaje para Persona 11" });
+  await expect(dlg.getByRole("radio", { name: "Cancelación" })).toHaveAttribute("aria-checked", "true");
+  await expect(dlg.getByRole("radio")).toHaveText(["Cancelación", "Contacto"]); // nada de confirmar ni cobrar
+  text = await waText(dlg);
+  expect(text).toContain("quedó cancelada.");
+  expect(text).not.toMatch(/devoluci|reintegr/i);
+  await dlg.getByRole("button", { name: "Cerrar" }).click();
+
+  // 7) Un aviso falso por URL no se muestra: la reserva rechazada no "se confirmó"
+  await page.goto(`/panel/${DS}/reservas?q=${r.code}`);
+  await page.getByRole("table").getByRole("link").first().click();
+  await expect(page.getByRole("heading", { name: "Pagos y señas" })).toBeVisible();
+  await page.goto(`${page.url().split("?")[0]}?ok=confirmed`);
+  await expect(page.getByText("Reserva confirmada.")).toHaveCount(0);
+  await expect(page.getByRole("button", { name: /^Comunicar por WhatsApp/ })).toHaveCount(0);
+});
+
+test("V2-E: cliente con varias reservas, mensajes generales sin datos privados, Inicio en celular", async ({ page, request }) => {
+  const DS = "complejo-deportivo-sur";
+  await login(page, "duenio@deportivo-sur.example.com", OWNER_PW);
+  await page.waitForURL("**/panel/**");
+  await setupDeportivoTransfers(page);
+  // Misma persona (mismo teléfono y email) con dos reservas
+  const x = (await apiBook(request, DS, 0, 13)).json;
+  const y = (await apiBook(request, DS, 1, 13)).json;
+  expect(x.code).not.toBe(y.code);
+
+  await page.goto(`/panel/${DS}/clientes?q=4444-0013`);
+  await page.getByRole("link", { name: "Persona 13" }).click();
+  await page.getByRole("button", { name: "Escribir por WhatsApp: Persona 13" }).click();
+  const dlg = page.getByRole("dialog", { name: "Mensaje para Persona 13" });
+  const about = dlg.getByLabel("Mensaje sobre");
+  await expect(about).toHaveValue("general"); // no elige una reserva por su cuenta
+  await expect(dlg.getByRole("radio", { name: "Contacto general" })).toHaveAttribute("aria-checked", "true");
+  for (const name of ["Contacto general", "Enlace para reservar"]) {
+    await dlg.getByRole("radio", { name }).click();
+    const t = await waText(dlg);
+    expect(t).not.toMatch(/\?t=|\/reserva\/|\$/);
+    expect(t).not.toContain(x.code);
+  }
+  expect(await waText(dlg)).toContain(`/${DS}`);
+  // Elegir explícitamente una de sus dos reservas → mensajes de esa reserva
+  await expect(about.locator("option")).toHaveCount(3);
+  await about.selectOption({ index: 1 });
+  await expect(dlg.getByText(/^Reserva [A-HJ-NP-Z2-9]{8} · /)).toBeVisible();
+  await expect(dlg.getByRole("radio", { name: "Pedido de seña" })).toHaveAttribute("aria-checked", "true");
+  const t = await waText(dlg);
+  expect(t).toMatch(new RegExp(`/reserva/(${x.code}|${y.code})\\?t=`));
+  await dlg.getByRole("button", { name: "Cerrar" }).click();
+
+  // Inicio en celular: "Para contactar" con un solo botón por fila y redactor usable
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto(`/panel/${DS}`);
+  const box = page.getByRole("region", { name: "Para contactar" });
+  await expect(box).toBeVisible();
+  const row = box.getByRole("listitem").filter({ hasText: "Persona 13" }).first();
+  await expect(row.getByRole("button")).toHaveCount(1);
+  await row.getByRole("button", { name: "Preparar mensaje de WhatsApp para Persona 13" }).click();
+  const m = page.getByRole("dialog", { name: "Mensaje para Persona 13" });
+  await expect(m.getByRole("radio", { name: "Recordatorio de seña" })).toHaveAttribute("aria-checked", "true");
+  const bb = await m.boundingBox();
+  expect(bb!.x).toBeGreaterThanOrEqual(0);
+  expect(bb!.x + bb!.width).toBeLessThanOrEqual(390);
+  const sw = await page.evaluate(() => document.documentElement.scrollWidth);
+  expect(sw).toBeLessThanOrEqual(390);
 });

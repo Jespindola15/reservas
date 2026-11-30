@@ -20,6 +20,8 @@ export function LocationPicker({ initial, defaultQuery }: { initial: Point | nul
   const [q, setQ] = useState(defaultQuery);
   const [results, setResults] = useState<{ lat: number; lng: number; label: string }[]>([]);
   const [msg, setMsg] = useState("");
+  // El mapa se carga aparte (Leaflet): hasta que está listo, un toque no hace nada.
+  const [ready, setReady] = useState(false);
   const box = useRef<HTMLDivElement>(null);
   const api = useRef<{ setView: (p: Point) => void } | null>(null);
 
@@ -41,7 +43,8 @@ export function LocationPicker({ initial, defaultQuery }: { initial: Point | nul
       marker.on("dragend", () => set(marker.getLatLng()));
       map.on("click", (e: { latlng: Point }) => set(e.latlng));
       api.current = { setView: (p) => { map.setView([p.lat, p.lng], 17); set(p); } };
-      cleanup = () => { map.remove(); api.current = null; };
+      setReady(true);
+      cleanup = () => { map.remove(); api.current = null; setReady(false); };
     })();
     return () => cleanup();
     // eslint-disable-next-line react-hooks/exhaustive-deps -- el mapa se crea una sola vez al abrirlo
@@ -85,7 +88,7 @@ export function LocationPicker({ initial, defaultQuery }: { initial: Point | nul
           ))}
         </ul>
       ) : null}
-      {open ? <div ref={box} className={styles.map} aria-label="Mapa: tocá o arrastrá el marcador para ubicar el complejo" /> : null}
+      {open ? <div ref={box} className={styles.map} aria-label="Mapa: tocá o arrastrá el marcador para ubicar el complejo" aria-busy={!ready} data-ready={ready ? "true" : "false"} /> : null}
       <span className={ui.hint}>
         {point ? `Ubicación elegida: ${point.lat.toFixed(5)}, ${point.lng.toFixed(5)}. ` : "Sin ubicación en el mapa todavía. "}
         Los jugadores la usan para ordenar por distancia y para &ldquo;Cómo llegar&rdquo;.

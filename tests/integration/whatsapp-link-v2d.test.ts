@@ -106,11 +106,13 @@ describe("mensajes según el estado, con datos actuales", () => {
     expect(await getPublicBooking(f.tenant.slug, b.code, token, after)).toMatchObject({ paid: 135_000, balanceDue: 0, fullyPaid: true });
   });
 
-  it("cancelada: solo contacto general, sin importes exigibles", async () => {
+  it("cancelada: aviso de cancelación y contacto, sin importes exigibles", async () => {
     const { booking: b } = await createBooking(f.ctx, onlineInput(f.court.id, at(DAY, "20:00"), 90, 6), publicActor, opts);
     await changeBookingStatus(f.ctx, { bookingId: b.id, to: "CANCELLED", expectedVersion: b.version, reason: "lluvia" }, actor, opts);
     const p = await prepareBookingMessages(f.ctx, tenantOf(f), b.id, NOW);
-    expect(p.messages.map((m) => m.kind)).toEqual(["contacto"]);
+    // V2-E: se agrega el aviso de cancelación (antes solo había contacto general); sigue sin
+    // ofrecer confirmación, recordatorios ni importes exigibles.
+    expect(p.messages.map((m) => m.kind)).toEqual(["cancelada", "contacto"]);
     const v = await getPublicBooking(f.tenant.slug, b.code, bookingAccessToken(b.id), NOW);
     expect(v).toMatchObject({ status: "CANCELLED", balanceDue: null, live: false });
   });

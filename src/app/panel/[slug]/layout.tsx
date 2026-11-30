@@ -1,4 +1,5 @@
 import { notFound, redirect } from "next/navigation";
+import { WhatsAppHost } from "@/components/whatsapp/WhatsAppHost";
 import { AppShell, type NavGroup, type NavItem } from "@/components/shell/AppShell";
 import { requireUserPage } from "@/lib/auth/dal";
 import { isAppError } from "@/lib/errors";
@@ -79,6 +80,7 @@ export default async function PanelLayout({ children, params }: { children: Reac
     >
       <PanelLive slug={slug} initial={badges} />
       {children}
+      <WhatsAppHost />
     </AppShell>
   );
 }

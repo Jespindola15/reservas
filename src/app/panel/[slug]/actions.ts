@@ -5,7 +5,7 @@ import { dispatchEmailsSoon } from "@/modules/notifications/dispatch";
 import { redirect } from "next/navigation";
 import { z } from "zod";
 import type { BookingStatus } from "@/generated/prisma/client";
-import { runAction, type ActionResult } from "@/lib/actions";
+import { runAction, withWhatsApp, type ActionResult } from "@/lib/actions";
 import { requireTenant } from "@/lib/auth/dal";
 import { AppError } from "@/lib/errors";
 import { parseOrThrow } from "@/lib/validation";
@@ -187,14 +187,18 @@ export async function saveCustomerNotesAction(slug: string, customerId: string, 
 // ------------------------------------------------------------- Pagos y señas
 
 export async function recordPaymentAction(slug: string, bookingId: string, _p: ActionResult, fd: FormData) {
-  return runAction("booking.payment.record", async () => {
+  // Se ofrece comunicar el cobro solo si se registró uno nuevo (no en devoluciones ni reintentos).
+  let offer: string | null = null;
+  const res = await runAction("booking.payment.record", async () => {
     const { ctx, user } = await requireTenant(slug, "payment.record");
     const { recordPayment } = await import("@/modules/booking/payments");
     const r = await recordPayment(ctx, { bookingId, kind: String(fd.get("kind") ?? "PAYMENT") as "PAYMENT", method: String(fd.get("method") ?? "CASH") as "CASH", amount: String(fd.get("amount") ?? ""), note: String(fd.get("note") ?? ""), idempotencyKey: String(fd.get("idempotencyKey") ?? "") || undefined }, { type: "USER", userId: user.id });
     revalidatePath(`/panel/${slug}/reservas/${bookingId}`);
     if (r.replayed) return "Ese pago ya estaba registrado: no se duplicó.";
+    if (String(fd.get("kind") ?? "PAYMENT") !== "REFUND") offer = r.balance.due === 0 ? "pago-completo" : "pago-parcial";
     return r.balance.due === 0 ? "Pago registrado. La reserva quedó saldada." : "Pago registrado.";
   });
+  return offer ? withWhatsApp(res, { slug, bookingId, prefer: offer }) : res;
 }
 
 /**
@@ -202,7 +206,8 @@ export async function recordPaymentAction(slug: string, bookingId: string, _p: A
  * con la reserva bloqueada y solo registra si coincide con el que vio la persona (expectedDue).
  */
 export async function settleBalanceAction(slug: string, bookingId: string, _p: ActionResult, fd: FormData) {
-  return runAction("booking.payment.settle", async () => {
+  let settled = false;
+  const res = await runAction("booking.payment.settle", async () => {
     const { ctx, user, tenant } = await requireTenant(slug, "payment.record");
     const { settleBalance } = await import("@/modules/booking/payments");
     const { formatMoney } = await import("@/modules/booking/pricing");
@@ -214,8 +219,10 @@ export async function settleBalanceAction(slug: string, bookingId: string, _p: A
     }, { type: "USER", userId: user.id });
     revalidatePath(`/panel/${slug}`, "layout");
     if (r.replayed) return "Ese cobro ya estaba registrado: no se duplicó.";
+    settled = true;
     return `Listo: se registraron ${formatMoney(r.amount, tenant.currency)}. La reserva quedó totalmente pagada.`;
   });
+  return settled ? withWhatsApp(res, { slug, bookingId, prefer: "pago-completo" }) : res;
 }
 
 export async function voidPaymentAction(slug: string, bookingId: string, paymentId: string, _p: ActionResult, _fd: FormData) {
@@ -296,7 +303,8 @@ const moveSchema = z.object({
 
 /** Igual que reprogramar desde el detalle: el servidor valida horario, superposición (PostgreSQL) y versión. */
 export async function moveBookingAction(slug: string, raw: z.input<typeof moveSchema>): Promise<ActionResult> {
-  return runAction("booking.move", async () => {
+  let moved: string | null = null;
+  const res = await runAction("booking.move", async () => {
     const { ctx, user, tenant } = await requireTenant(slug, "booking.manage");
     const input = parseOrThrow(moveSchema, raw);
     const hh = String(Math.floor(input.minute / 60) % 24).padStart(2, "0");
@@ -307,6 +315,8 @@ export async function moveBookingAction(slug: string, raw: z.input<typeof moveSc
     await rescheduleBooking(ctx, { bookingId: input.bookingId, startsAt, durationMinutes: input.durationMinutes, courtId: input.courtId, expectedVersion: input.version }, { type: "USER", userId: user.id });
     dispatchEmailsSoon();
     revalidatePath(`/panel/${slug}`, "layout");
+    moved = input.bookingId;
     return `Reserva movida a las ${hh}:${mm}.`;
   });
+  return moved ? withWhatsApp(res, { slug, bookingId: moved, prefer: "reprogramada" }) : res;
 }

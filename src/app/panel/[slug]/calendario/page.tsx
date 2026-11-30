@@ -7,7 +7,7 @@ import { ActionForm } from "@/components/ActionForm";
 import { Icon } from "@/components/shell/icons";
 import { SettleBalance } from "@/components/payments/SettleBalance";
 import { BookingStates } from "@/components/status/BookingStates";
-import { BookingWhatsApp } from "@/components/whatsapp/BookingWhatsApp";
+import { WhatsAppButton } from "@/components/whatsapp/WhatsAppButton";
 import { isAppError } from "@/lib/errors";
 import { getBookingPayments } from "@/modules/booking/payments";
 import { formatMoney } from "@/modules/booking/pricing";
@@ -546,7 +546,7 @@ async function QuickBooking({ slug, bookingId, closeHref, access }: {
         {hasPermission(role, "payment.record") && canSettle(money) ? (
           <SettleBalance action={settleBalanceAction.bind(null, slug, b.id)} due={money.due!} currency={b.currency} customerName={b.customerName} idempotencyKey={randomUUID()} />
         ) : null}
-        <BookingWhatsApp ctx={ctx} tenant={tenant} bookingId={b.id} />
+        <WhatsAppButton slug={tenant.slug} bookingId={b.id} name={b.customerName} />
         <Link className={`${ui.button} ${ui.buttonSecondary}`} href={`/panel/${slug}/reservas/${b.id}`}>Abrir detalle<Icon name="chevron" size={16} /></Link>
       </div>
       <p className={ui.faint}>Para reprogramar o cancelar, abrí el detalle{hasPermission(role, "booking.manage") ? " o arrastrá el turno en la grilla" : ""}.</p>

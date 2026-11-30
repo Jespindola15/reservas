@@ -8,7 +8,7 @@ import { BookingStates } from "@/components/status/BookingStates";
 import { StatusBadge } from "@/components/status/StatusBadge";
 import ui from "@/components/ui.module.css";
 import { requireTenantPage } from "@/lib/auth/page";
-import { countryForTenant, whatsappLink } from "@/lib/contact/whatsapp";
+import { WhatsAppButton } from "@/components/whatsapp/WhatsAppButton";
 import { formatMoney } from "@/modules/booking/pricing";
 import { canSettle } from "@/modules/booking/states";
 import { formatLocalDateTime, formatLocalTime, localMidnight, minutesToHHMM } from "@/modules/booking/time";
@@ -49,6 +49,19 @@ export default async function DashboardPage({ params }: { params: Promise<{ slug
   const base = `/panel/${slug}`;
   const money = (c: number) => formatMoney(c, tenant.currency);
   const t = activity?.totals;
+  // "Para contactar": solicitudes que esperan algo del jugador y turnos terminados con saldo.
+  const attention = [
+    ...d.attention.map((a) => ({
+      id: a.id, name: a.customerName, court: a.court.name, when: formatLocalDateTime(a.startsAt, tz),
+      reason: a.paymentStatus === "TRANSFER_REPORTED" ? "Transferencia informada, por verificar" : a.paymentStatus === "AWAITING_TRANSFER" ? `Esperando la seña (vence ${formatLocalTime(a.expiresAt!, tz)})` : "Pendiente de confirmación",
+      prefer: a.paymentStatus === "AWAITING_TRANSFER" ? "sena-recordatorio" : "recibida",
+      tone: "info" as const,
+    })),
+    ...(owed?.rows ?? []).map((o) => ({
+      id: o.id, name: o.customerName, court: o.courtName, when: formatLocalDateTime(o.startsAt, tz),
+      reason: `Saldo ${money(o.due)} · turno terminado`, prefer: "saldo", tone: "due" as const,
+    })),
+  ];
 
   return (
     <>
@@ -140,6 +153,29 @@ export default async function DashboardPage({ params }: { params: Promise<{ slug
           </section>
         ) : null}
 
+        {attention.length > 0 ? (
+          <section className={ui.card} aria-labelledby="atencion">
+            <div className={ui.cardHeader}>
+              <h2 id="atencion">Para contactar</h2>
+              <span className={ui.faint}>El mensaje sugerido depende de cada caso</span>
+            </div>
+            <ul className={ui.list}>
+              {attention.map((a) => (
+                <li key={a.id} className={styles.rowWithAction}>
+                  <Link href={`${base}/reservas/${a.id}`} className={ui.listRow}>
+                    <span className={ui.listMain}>
+                      <strong>{a.name}</strong>
+                      <span className={ui.faint}>{a.when} · {a.court}</span>
+                    </span>
+                    <span className={a.tone === "due" ? styles.attentionDue : ui.faint}>{a.reason}</span>
+                  </Link>
+                  <WhatsAppButton slug={slug} bookingId={a.id} name={a.name} prefer={a.prefer} iconOnly />
+                </li>
+              ))}
+            </ul>
+          </section>
+        ) : null}
+
         <div className={ui.split}>
           <section aria-labelledby="agenda">
             <div className={ui.cardHeader}>
@@ -151,7 +187,6 @@ export default async function DashboardPage({ params }: { params: Promise<{ slug
             ) : (
               <ul className={ui.list}>
                 {d.agenda.map((b) => {
-                  const wa = whatsappLink(b.customerPhone, `Hola ${b.customerName.split(" ")[0]}, te escribimos de ${tenant.name} por tu turno de hoy a las ${formatLocalTime(b.startsAt, tz)}.`, countryForTenant(tenant));
                   return (
                     <li key={b.id} className={`${styles.agendaRow} ${b.state === "FINISHED" && !canSettle(b.money) ? styles.past : ""}`}>
                       <Link href={`${base}/reservas/${b.id}`} className={styles.agendaLink}>
@@ -167,7 +202,7 @@ export default async function DashboardPage({ params }: { params: Promise<{ slug
                           {canPay && canSettle(b.money) ? (
                             <SettleBalance action={settleBalanceAction.bind(null, slug, b.id)} due={b.money.due!} currency={b.currency} customerName={b.customerName} idempotencyKey={randomUUID()} compact />
                           ) : null}
-                          {wa ? <a className={ui.iconButton} href={wa} target="_blank" rel="noopener noreferrer" aria-label={`WhatsApp a ${b.customerName}`}><Icon name="chat" /></a> : null}
+                          <WhatsAppButton slug={slug} bookingId={b.id} name={b.customerName} iconOnly />
                         </div>
                       </div>
                     </li>
@@ -185,7 +220,7 @@ export default async function DashboardPage({ params }: { params: Promise<{ slug
             ) : (
               <ul className={ui.list} aria-labelledby="proximos">
                 {d.upcoming.slice(0, 6).map((b) => (
-                  <li key={b.id}>
+                  <li key={b.id} className={styles.rowWithAction}>
                     <Link href={`${base}/reservas/${b.id}`} className={ui.listRow}>
                       <span className={ui.listMain}>
                         <strong>{b.customerName}</strong>
@@ -193,6 +228,7 @@ export default async function DashboardPage({ params }: { params: Promise<{ slug
                       </span>
                       <StatusBadge status={b.status} paymentStatus={b.paymentStatus} />
                     </Link>
+                    <WhatsAppButton slug={slug} bookingId={b.id} name={b.customerName} iconOnly />
                   </li>
                 ))}
               </ul>

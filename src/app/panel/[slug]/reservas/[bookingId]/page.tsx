@@ -10,7 +10,8 @@ import { isAppError } from "@/lib/errors";
 import { hasPermission } from "@/modules/access/authorize";
 import { getBookingDetail } from "@/modules/booking/admin-queries";
 import { getBookingPayments, KIND_LABEL, METHOD_LABEL, PAYMENT_METHODS } from "@/modules/booking/payments";
-import { BookingWhatsApp } from "@/components/whatsapp/BookingWhatsApp";
+import { WhatsAppButton } from "@/components/whatsapp/WhatsAppButton";
+import { SuccessNotice } from "@/components/whatsapp/SuccessNotice";
 import { SettleBalance } from "@/components/payments/SettleBalance";
 import { BookingStates } from "@/components/status/BookingStates";
 import { canSettle, financialState, operationalState } from "@/modules/booking/states";
@@ -35,13 +36,17 @@ import styles from "./detail.module.css";
 
 export const metadata: Metadata = { title: "Detalle de reserva" };
 
-const OK_MESSAGES: Record<string, string> = {
-  confirmed: "Reserva confirmada.",
-  rejected: "Solicitud rechazada. El turno quedó libre.",
-  cancelled: "Reserva cancelada. El turno quedó libre.",
-  completed: "Marcada como jugada.",
-  no_show: "Marcada como ausente.",
-  rescheduled: "Reserva reprogramada.",
+/**
+ * Aviso tras una operación (llega por la URL después del redirect). Solo se muestra si la reserva
+ * está en el estado que esa operación deja, y ofrece comunicarla por WhatsApp cuando corresponde.
+ */
+const OK_NOTICES: Record<string, { text: string; statuses: string[]; whatsapp?: string }> = {
+  confirmed: { text: "Reserva confirmada.", statuses: ["CONFIRMED"], whatsapp: "confirmacion" },
+  rejected: { text: "Solicitud rechazada. El turno quedó libre.", statuses: ["REJECTED"], whatsapp: "rechazada" },
+  cancelled: { text: "Reserva cancelada. El turno quedó libre.", statuses: ["CANCELLED"], whatsapp: "cancelada" },
+  completed: { text: "Marcada como jugada.", statuses: ["COMPLETED"] },
+  no_show: { text: "Marcada como ausente.", statuses: ["NO_SHOW"] },
+  rescheduled: { text: "Reserva reprogramada.", statuses: ["PENDING", "CONFIRMED"], whatsapp: "reprogramada" },
 };
 
 export default async function BookingDetailPage({ params, searchParams }: { params: Promise<{ slug: string; bookingId: string }>; searchParams: Promise<{ ok?: string }> }) {
@@ -89,7 +94,13 @@ export default async function BookingDetailPage({ params, searchParams }: { para
         <BookingStates state={state} paymentStatus={b.paymentStatus} money={money} currency={b.currency} />
       </header>
 
-      {ok && OK_MESSAGES[ok] ? <p role="status" className={`${ui.alert} ${ui.alertOk}`} style={{ marginBottom: "1rem" }}>{OK_MESSAGES[ok]}</p> : null}
+      {ok && OK_NOTICES[ok] && OK_NOTICES[ok].statuses.includes(b.status) ? (
+        <SuccessNotice
+          text={OK_NOTICES[ok].text}
+          closeHref={`/panel/${slug}/reservas/${b.id}`}
+          whatsapp={OK_NOTICES[ok].whatsapp ? { slug, bookingId: b.id, prefer: OK_NOTICES[ok].whatsapp!, name: b.customerName } : null}
+        />
+      ) : null}
       {expired ? <p className={`${ui.alert} ${ui.alertWarn}`} style={{ marginBottom: "1rem" }}>La solicitud venció sin aprobarse. El turno se libera automáticamente y ya no puede confirmarse.</p> : null}
 
       <div className={styles.columns}>
@@ -194,7 +205,7 @@ export default async function BookingDetailPage({ params, searchParams }: { para
               <dt>Reservas totales</dt><dd>{b.customer._count.bookings}</dd>
             </dl>
             <div className={ui.row}>
-              <BookingWhatsApp ctx={ctx} tenant={tenant} bookingId={b.id} small now={now} />
+              <WhatsAppButton slug={slug} bookingId={b.id} name={b.customerName} small />
               <Link href={`/panel/${slug}/clientes/${b.customer.id}`} className={`${ui.button} ${ui.buttonSecondary} ${ui.buttonSmall}`}>Ver ficha del cliente</Link>
             </div>
           </section>

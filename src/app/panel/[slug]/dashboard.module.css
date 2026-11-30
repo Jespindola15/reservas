@@ -33,3 +33,9 @@
 .busyNow { color: var(--warning); font-weight: 650; font-size: var(--fs-sm); }
 .freeNow { color: var(--lime); font-weight: 650; font-size: var(--fs-sm); }
 .occList li { display: flex; flex-direction: column; gap: 2px; }
+/* V2-E: fila con enlace + un solo botón de WhatsApp */
+.rowWithAction { display: flex; align-items: center; gap: var(--sp-2); padding-right: var(--sp-2); }
+.rowWithAction > a { flex: 1 1 auto; min-width: 0; flex-wrap: wrap; row-gap: var(--sp-1); }
+.rowWithAction > a > :first-child { flex: 1 1 180px; min-width: 0; }
+.attentionDue { color: var(--warning); font-size: var(--fs-sm); white-space: nowrap; }
+@media (max-width: 520px) { .attentionDue { white-space: normal; } }

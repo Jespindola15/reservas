@@ -41,7 +41,10 @@ export default defineConfig({
     { name: "mobile", use: { ...devices["Pixel 7"] }, grep: /@mobile/ },
   ],
   webServer: {
-    command: `npx next start -p ${PORT}`,
+    // La caché de datos de Next (unstable_cache, .next/cache/fetch-cache) sobrevive entre builds y
+    // servidores. Si otro servidor con OTRA base (p. ej. un kit de demostración) la llenó hace menos
+    // de 5 minutos, las pruebas verían su catálogo de complejos. Se vacía antes de arrancar (V2-E).
+    command: `node -e "require('node:fs').rmSync('.next/cache/fetch-cache', { recursive: true, force: true })" && npx next start -p ${PORT}`,
     url: `${BASE_URL}/login`,
     reuseExistingServer: false,
     timeout: 120_000,

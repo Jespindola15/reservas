@@ -248,3 +248,4 @@ a.statTile:hover { border-color: var(--border-strong); background: var(--surface
 .moneyBadge { display: inline-flex; align-items: center; gap: 4px; padding: 2px 8px; border-radius: 999px; border: 1px solid var(--border-strong); font-size: var(--fs-xs); font-weight: 650; color: var(--text-muted); white-space: nowrap; font-variant-numeric: tabular-nums; }
 .moneyPaid { border-color: rgb(160 248 2 / 45%); color: var(--lime); }
 .moneyDue { border-color: rgb(247 189 74 / 50%); color: var(--warning); }
+.actionsInline { display: flex; align-items: center; gap: var(--sp-2); flex-wrap: wrap; }

@@ -4,6 +4,7 @@ import Link from "next/link";
 import { Fragment } from "react";
 import { notFound } from "next/navigation";
 import { SettleBalance } from "@/components/payments/SettleBalance";
+import { WhatsAppButton } from "@/components/whatsapp/WhatsAppButton";
 import { Icon } from "@/components/shell/icons";
 import ui from "@/components/ui.module.css";
 import { requireTenantPage } from "@/lib/auth/page";
@@ -174,7 +175,10 @@ export default async function FinancePage({ params, searchParams }: { params: Pr
                     <strong>{r.customerName}</strong>
                     <span className={ui.faint}>{formatLocalDateTime(r.startsAt, tz)} · {r.courtName} · saldo {money(r.due)}</span>
                   </Link>
-                  {canPay ? <SettleBalance action={settleBalanceAction.bind(null, slug, r.id)} due={r.due} currency={tenant.currency} customerName={r.customerName} idempotencyKey={randomUUID()} compact /> : null}
+                  <span className={ui.actionsInline}>
+                    {canPay ? <SettleBalance action={settleBalanceAction.bind(null, slug, r.id)} due={r.due} currency={tenant.currency} customerName={r.customerName} idempotencyKey={randomUUID()} compact /> : null}
+                    <WhatsAppButton slug={slug} bookingId={r.id} name={r.customerName} prefer="saldo" iconOnly />
+                  </span>
                 </li>
               ))}
             </ul>
@@ -217,7 +221,7 @@ export default async function FinancePage({ params, searchParams }: { params: Pr
                   <tbody>
                     {f.payments.map((p) => (
                       <tr key={p.id}>
-                        <td data-label="Reserva"><Link href={`${base}/reservas/${p.booking.id}`}>{p.booking.customerName}</Link><span className={ui.cellSub}>{p.booking.code} · turno {formatLocalDateTime(p.booking.startsAt, tz)}{p.note ? ` · ${p.note}` : ""}</span></td>
+                        <td data-label="Reserva"><span className={ui.actionsInline}><Link href={`${base}/reservas/${p.booking.id}`}>{p.booking.customerName}</Link><WhatsAppButton slug={slug} bookingId={p.booking.id} name={p.booking.customerName} iconOnly variant="ghost" /></span><span className={ui.cellSub}>{p.booking.code} · turno {formatLocalDateTime(p.booking.startsAt, tz)}{p.note ? ` · ${p.note}` : ""}</span></td>
                         <td data-label="Fecha de pago">{formatLocalDateTime(p.paidAt, tz)}</td>
                         <td data-label="Tipo">{KIND_LABEL[p.kind] ?? p.kind}</td>
                         <td data-label="Medio">{METHOD_LABEL[p.method] ?? p.method}</td>

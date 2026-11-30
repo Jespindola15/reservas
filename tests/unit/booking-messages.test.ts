@@ -75,7 +75,16 @@ describe("mensajes de WhatsApp de una reserva", () => {
   });
 
   it("pago completo", () => {
-    expect(buildMessage("pago-completo", data({ paid: 40_000_00, due: 0, financial: "PAID" }), NOW)).toContain("Registramos el pago completo de tu turno mañana a las 13:00 en Cancha 2.\nTotal abonado: $ 40.000. ¡Gracias!");
+    // V2-E: texto según el ejemplo aprobado en la Etapa E (antes: "Registramos el pago completo…").
+    expect(buildMessage("pago-completo", data({ paid: 40_000_00, due: 0, financial: "PAID" }), NOW)).toBe([
+      "¡Hola, Lucas! 👋",
+      "Confirmamos que tu reserva en Complejo Central está totalmente abonada.",
+      "Total abonado: $ 40.000.",
+      "Saldo pendiente: $ 0.",
+      "Podés consultar los detalles de tu reserva acá:",
+      LINK,
+      "¡Muchas gracias!",
+    ].join("\n"));
   });
 
   it("datos cargados por personas: sin saltos de línea, controles ni marcas invisibles inyectadas", () => {
@@ -91,13 +100,15 @@ describe("mensajes de WhatsApp de una reserva", () => {
   });
 
   it("los tipos disponibles dependen del estado; el primero es el sugerido", () => {
-    expect(availableKinds({ operational: "PENDING", financial: "UNPAID", depositRequested: 10_000_00, due: null, transferReported: false })).toEqual(["sena", "contacto"]);
-    expect(availableKinds({ operational: "PENDING", financial: "UNPAID", depositRequested: 10_000_00, due: null, transferReported: true })).toEqual(["contacto"]);
+    // V2-E: catálogo ampliado (recordatorio de seña, reserva recibida, cancelación). Lo que no
+    // corresponde al estado sigue sin ofrecerse.
+    expect(availableKinds({ operational: "PENDING", financial: "UNPAID", depositRequested: 10_000_00, due: null, transferReported: false })).toEqual(["sena", "sena-recordatorio", "contacto"]);
+    expect(availableKinds({ operational: "PENDING", financial: "UNPAID", depositRequested: 10_000_00, due: null, transferReported: true })).toEqual(["recibida", "contacto"]);
     expect(availableKinds({ operational: "CONFIRMED", financial: "DEPOSIT", depositRequested: null, due: 30_000_00, transferReported: false })).toEqual(["confirmacion", "recordatorio", "saldo", "contacto"]);
     expect(availableKinds({ operational: "IN_PROGRESS", financial: "DEPOSIT", depositRequested: null, due: 30_000_00, transferReported: false })).toEqual(["saldo", "contacto"]);
     expect(availableKinds({ operational: "FINISHED", financial: "PARTIAL", depositRequested: null, due: 5_000_00, transferReported: false })).toEqual(["saldo", "contacto"]);
     expect(availableKinds({ operational: "FINISHED", financial: "PAID", depositRequested: null, due: 0, transferReported: false })).toEqual(["pago-completo", "contacto"]);
-    expect(availableKinds({ operational: "CANCELLED", financial: "UNPAID", depositRequested: null, due: null, transferReported: false })).toEqual(["contacto"]);
+    expect(availableKinds({ operational: "CANCELLED", financial: "UNPAID", depositRequested: null, due: null, transferReported: false })).toEqual(["cancelada", "contacto"]);
     expect(availableKinds({ operational: "NO_SHOW", financial: "DEPOSIT", depositRequested: null, due: null, transferReported: false })).toEqual(["contacto"]);
   });
 });

@@ -2,8 +2,8 @@
 
 import { useActionState, useEffect, useId, useRef, useState } from "react";
 import ui from "./ui.module.css";
-
-type ActionResult = { ok: boolean; message: string } | null;
+import { flash } from "./shell/FlashHost";
+import type { ActionResult } from "@/lib/actions";
 
 /**
  * Formulario genérico para Server Actions: estado de carga, resultado accesible
@@ -29,7 +29,13 @@ export function ActionForm(props: {
   disabled?: boolean;
   children?: React.ReactNode;
 }) {
-  const [state, formAction, pending] = useActionState(props.action, null);
+  // Si la operación salió bien y ofrece comunicarla por WhatsApp, el aviso va al contenedor global
+  // (sobrevive aunque este formulario desaparezca al actualizarse la página) con su botón opcional.
+  const [state, formAction, pending] = useActionState(async (prev: ActionResult, fd: FormData) => {
+    const r = await props.action(prev, fd);
+    if (r?.ok && r.whatsapp) flash(r.message, r.whatsapp);
+    return r;
+  }, null);
   const formRef = useRef<HTMLFormElement>(null);
   const dialogRef = useRef<HTMLDialogElement>(null);
   const confirmedRef = useRef(false);
@@ -74,7 +80,7 @@ export function ActionForm(props: {
         {pending ? <span className={ui.spinner} aria-hidden /> : null}
         {pending ? (props.pendingLabel ?? "Guardando…") : props.submitLabel}
       </button>
-      {state && !(state.ok && props.quietSuccess) ? (
+      {state && !(state.ok && (props.quietSuccess || state.whatsapp)) ? (
         <p role={state.ok ? "status" : "alert"} className={`${ui.alert} ${state.ok ? ui.alertOk : ui.alertError}`}>
           {state.message}
         </p>

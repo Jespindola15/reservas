@@ -48,6 +48,13 @@ export async function getDashboard(ctx: TenantContext, timezone: string, now: Da
         court: { select: { name: true } },
       },
     });
+    // Solicitudes que esperan una decisión o un pago del jugador (las que vencen antes, primero).
+    const attention = await tx.booking.findMany({
+      where: { tenantId: ctx.tenantId, status: "PENDING", startsAt: { gte: now }, expiresAt: { gt: now } },
+      orderBy: { expiresAt: "asc" },
+      take: 5,
+      select: { id: true, code: true, startsAt: true, customerName: true, expiresAt: true, paymentStatus: true, court: { select: { name: true } } },
+    });
     const activity = await tx.auditLog.findMany({
       where: { tenantId: ctx.tenantId, entityType: "booking" },
       orderBy: { createdAt: "desc" },
@@ -109,6 +116,7 @@ export async function getDashboard(ctx: TenantContext, timezone: string, now: Da
         money: financialState(b.priceAmount, paid.get(b.id) ?? NO_PAYMENTS, b.status),
       })),
       upcoming: upcoming.filter((b) => b.startsAt >= to),
+      attention,
       activity,
     };
   });

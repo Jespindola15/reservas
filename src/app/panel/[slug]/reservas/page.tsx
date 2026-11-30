@@ -4,6 +4,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { FilterBar } from "@/components/FilterBar";
 import { SettleBalance } from "@/components/payments/SettleBalance";
+import { WhatsAppButton } from "@/components/whatsapp/WhatsAppButton";
 import { BookingStates } from "@/components/status/BookingStates";
 import ui from "@/components/ui.module.css";
 import { requireTenantPage } from "@/lib/auth/page";
@@ -154,9 +155,12 @@ export default async function BookingsPage({ params, searchParams }: { params: P
                         {b.state === "PENDING" && b.expiresAt ? <div className={ui.faint}>vence {formatLocalTime(b.expiresAt, tenant.timezone)}</div> : null}
                       </td>
                       <td data-label="Acción">
-                        {canPay && canSettle(b.money) ? (
-                          <SettleBalance action={settleBalanceAction.bind(null, slug, b.id)} due={b.money.due!} currency={b.currency} customerName={b.customerName} idempotencyKey={randomUUID()} compact />
-                        ) : null}
+                        <div className={ui.actionsInline}>
+                          {canPay && canSettle(b.money) ? (
+                            <SettleBalance action={settleBalanceAction.bind(null, slug, b.id)} due={b.money.due!} currency={b.currency} customerName={b.customerName} idempotencyKey={randomUUID()} compact />
+                          ) : null}
+                          <WhatsAppButton slug={slug} bookingId={b.id} name={b.customerName} iconOnly />
+                        </div>
                       </td>
                     </tr>
                   );

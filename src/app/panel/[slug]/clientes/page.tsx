@@ -7,7 +7,7 @@ import { isAppError } from "@/lib/errors";
 import { formatLocalDateTime } from "@/modules/booking/time";
 import { findDuplicateCustomers, listCustomers } from "@/modules/customers/service";
 import { formatMoney } from "@/modules/booking/pricing";
-import { countryForTenant, whatsappLink } from "@/lib/contact/whatsapp";
+import { WhatsAppButton } from "@/components/whatsapp/WhatsAppButton";
 import { hasPermission } from "@/modules/access/authorize";
 
 export const metadata: Metadata = { title: "Clientes" };
@@ -70,7 +70,7 @@ export default async function CustomersPage({ params, searchParams }: { params: 
                     <td><Link href={`/panel/${slug}/clientes/${c.id}`}>{c.name}</Link></td>
                     <td data-label="Contacto">
                       {c.phone ?? "—"}
-                      {c.phone && whatsappLink(c.phone, undefined, countryForTenant(access.tenant)) ? <> · <a href={whatsappLink(c.phone, undefined, countryForTenant(access.tenant))!} target="_blank" rel="noopener noreferrer">WhatsApp</a></> : null}
+                      {c.phone ? <> <WhatsAppButton slug={slug} customerId={c.id} name={c.name} iconOnly variant="ghost" /></> : null}
                       <div className={ui.faint}>{c.email ?? ""}</div>
                     </td>
                     <td data-label="Reservas">{c.bookings}</td>
