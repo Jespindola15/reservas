@@ -18,6 +18,8 @@ import { hashPassword } from "better-auth/crypto";
 import { PrismaClient } from "../../src/generated/prisma/client";
 import { recordPayment } from "../../src/modules/booking/payments";
 import { changeBookingStatus, createBooking } from "../../src/modules/booking/service";
+import { bookingAccessToken, reportTransferByLink } from "../../src/modules/booking/public-access";
+import { updatePaymentSettings } from "../../src/modules/payments/transfers";
 
 const SLUG = "demo-turnup";
 const TZ = "America/Argentina/Buenos_Aires";
@@ -120,11 +122,30 @@ async function main() {
         }
       }
     }
+    // V2: empleado, cobro por transferencia con seña, una transferencia por verificar, otra esperando
+    // el pago y un pago parcial, para mostrar el circuito completo en la demostración.
+    const staff = await owner.user.create({ data: { email: "empleado.demo@example.com", name: "Empleado Demo", emailVerified: true } });
+    await owner.account.create({ data: { userId: staff.id, accountId: staff.id, providerId: "credential", password: await hashPassword(pw) } });
+    await owner.membership.create({ data: { tenantId: tenant.id, userId: staff.id, role: "STAFF" } });
+    await updatePaymentSettings(ctx, { alias: "club.demo.ficticio", holderName: "Club Demo (ficticio)", transferWindowMinutes: 60, reviewWindowMinutes: 240, depositType: "FIXED", depositValue: 5000 }, actor);
+    const tomorrow = new Date(now.getTime() + 86_400_000).toLocaleDateString("en-CA", { timeZone: TZ });
+    const online = async (court: { id: string }, hour: number, name: string, k: string) =>
+      (await createBooking(
+        ctx,
+        { courtId: court.id, startsAt: new Date(`${tomorrow}T${hour}:00:00-03:00`), durationMinutes: 60, idempotencyKey: `demo-online-${k}`, customer: { name, phone: "11 0000-9001", email: `${k}@example.com` }, source: "ONLINE" },
+        { type: "PUBLIC", userId: null },
+      )).booking;
+    const reported = await online(courts[0]!, 23, "Lucía Transferencia (demo)", "lucia");
+    await reportTransferByLink(SLUG, reported.code, bookingAccessToken(reported.id), "000111222", { type: "PUBLIC", userId: null });
+    await online(courts[1]!, 23, "Martín Pendiente (demo)", "martin");
+    const partial = await owner.booking.findFirst({ where: { tenantId: tenant.id, status: "CONFIRMED", startsAt: { gt: now } }, orderBy: { startsAt: "asc" }, select: { id: true } });
+    if (partial) await recordPayment(ctx, { bookingId: partial.id, kind: "PAYMENT", method: "CASH", amount: "8000" }, actor);
+
     // Los pagos ficticios se fechan el día del turno (para que las estadísticas se vean realistas).
     await owner.$executeRaw`UPDATE booking_payments p SET paid_at = b.starts_at FROM bookings b
       WHERE p.tenant_id = ${tenant.id}::uuid AND b.tenant_id = p.tenant_id AND b.id = p.booking_id AND b.starts_at < now()`;
     console.log(`Complejo demo listo: /${SLUG} · ${created} reservas ficticias.`);
-    console.log("Usuario: demo@example.com · contraseña (se muestra UNA vez, guardala):", pw);
+    console.log("Usuarios: demo@example.com (dueño) y empleado.demo@example.com (personal) · misma contraseña (se muestra UNA vez, guardala):", pw);
   } finally {
     await owner.$disconnect();
   }

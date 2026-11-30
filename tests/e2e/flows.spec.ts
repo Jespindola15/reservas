@@ -1352,3 +1352,108 @@ test("V2-I: fotos grandes de celular se suben (portada y cancha): el navegador l
   await expect(page.locator("main img")).toHaveCount(before + 1, { timeout: 20_000 });
   await expect(page.getByText("La imagen debe ser JPG, PNG o WebP de hasta 1,5 MB.")).toHaveCount(0);
 });
+
+// ---------------------------------------------------------------------------- V2 etapa K
+test("V2-K: alta completa de un complejo nuevo — superadmin, dueño, personal, puesta en marcha y primera reserva", async ({ page, browser }) => {
+  test.setTimeout(120_000);
+  const PW = "Clave-Alta-K-2026!";
+  // 1) Superadmin: crea el complejo y da acceso al dueño y a un empleado
+  await loginSuperadmin(page);
+  await page.goto("/admin/complejos");
+  await page.getByRole("button", { name: "Nuevo complejo" }).click();
+  const nuevo = page.getByRole("dialog", { name: "Nuevo complejo" });
+  await nuevo.getByLabel("Nombre").fill("Complejo Alta K");
+  await nuevo.getByLabel("Slug (URL)").fill("alta-k");
+  await nuevo.getByRole("button", { name: "Crear complejo" }).click();
+  await expect(page.getByRole("status").filter({ hasText: "Complejo creado: /alta-k" })).toBeVisible();
+  for (const [name, email, role] of [["Dueña Alta", "duena@alta-k.example.com", "OWNER"], ["Empleado Alta", "empleado@alta-k.example.com", "STAFF"]] as const) {
+    await page.reload();
+    await page.getByRole("button", { name: "Asignar administrador" }).click();
+    const d = page.getByRole("dialog", { name: "Asignar administrador a un complejo" });
+    await d.getByLabel("Complejo").selectOption({ label: "Complejo Alta K" });
+    await d.getByLabel("Nombre").fill(name);
+    await d.getByLabel("Email").fill(email);
+    await d.getByLabel("Rol").selectOption(role);
+    await d.getByLabel(/Contraseña inicial/).fill(PW);
+    await d.getByRole("button", { name: "Asignar" }).click();
+    await expect(page.getByRole("status").filter({ hasText: "Usuario creado y asignado." })).toBeVisible();
+  }
+
+  // 2) Dueña: puesta en marcha completa
+  const ctx = await browser.newContext({ extraHTTPHeaders: { "x-real-ip": "203.0.113.150" } });
+  const o = await ctx.newPage();
+  await login(o, "duena@alta-k.example.com", PW);
+  await o.waitForURL("**/panel/alta-k");
+  await expect(o.getByRole("link", { name: /Puesta en marcha: 0 de 7 pasos/ })).toBeVisible();
+  await o.goto("/panel/alta-k/ajustes");
+  await o.getByLabel("Teléfono").fill("11 4000-1234");
+  await o.getByLabel("Dirección").fill("Av. Demo 1234, Ciudad");
+  await o.getByLabel("Descripción").fill("Canchas de pádel techadas con vestuarios.");
+  await o.getByRole("button", { name: "Guardar ajustes" }).click();
+  await expect(o.getByText("Ajustes guardados.")).toBeVisible();
+  await o.goto("/panel/alta-k/canchas");
+  await o.getByLabel("Nombre").fill("Cancha Central");
+  await o.getByLabel("Deporte").selectOption("PADEL");
+  await o.getByLabel("Capacidad (jugadores)").fill("4");
+  await o.getByLabel("Precio base por hora ($)").fill("24000");
+  await o.getByRole("button", { name: "Crear cancha" }).click();
+  await o.waitForURL(/\/canchas\/[0-9a-f-]{36}\?nueva=1/);
+  for (let d = 1; d <= 7; d++) await o.locator(`input[name="open_${d}"]`).check();
+  await o.getByRole("button", { name: "Guardar horario" }).click();
+  await expect(o.getByText("Horario guardado.")).toBeVisible();
+  await o.getByText("+ Agregar tarifa").click();
+  await o.locator('select[name="durationMinutes"]').selectOption("90");
+  await o.getByLabel("Precio ($)").fill("34000");
+  await o.getByRole("button", { name: "Agregar tarifa" }).click();
+  await expect(o.getByText("Tarifa agregada.")).toBeVisible();
+  await o.goto("/panel/alta-k/cobros");
+  await o.locator('select[name="depositType"]').selectOption("FIXED");
+  await o.getByRole("textbox", { name: /^Valor de la seña/ }).fill("6000");
+  await o.getByLabel("Alias").fill("alta.k.mp");
+  await o.getByLabel("Titular de la cuenta").fill("Complejo Alta K SRL");
+  await o.getByRole("button", { name: "Guardar datos de cobro" }).click();
+  await o.getByRole("button", { name: "Sí, guardar" }).click();
+  await expect(o.getByText("Datos de cobro guardados.")).toBeVisible();
+  await o.goto("/panel/alta-k/pagina");
+  const png = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==", "base64");
+  await o.getByLabel(/Archivo de imagen \(subir logo\)/).setInputFiles({ name: "logo.png", mimeType: "image/png", buffer: png });
+  await o.getByRole("button", { name: "Subir logo", exact: true }).click();
+  await expect(o.getByAltText("Logo actual")).toBeVisible();
+  await o.goto("/panel/alta-k/bienvenida");
+  await o.getByRole("button", { name: "Ya revisé las reglas" }).click();
+  await expect(o.getByRole("button", { name: "Terminar puesta en marcha" })).toBeVisible();
+  await o.getByRole("button", { name: "Terminar puesta en marcha" }).click();
+  await expect(o.getByText(/\/alta-k$/).first()).toBeVisible();
+  await o.goto("/panel/alta-k");
+  await expect(o.getByRole("link", { name: /Puesta en marcha/ })).toHaveCount(0);
+
+  // 3) Empleado: entra al panel operativo, no a la configuración
+  const sctx = await browser.newContext({ extraHTTPHeaders: { "x-real-ip": "203.0.113.151" } });
+  const s = await sctx.newPage();
+  await login(s, "empleado@alta-k.example.com", PW);
+  await s.waitForURL("**/panel/alta-k");
+  expect((await s.goto("/panel/alta-k/calendario"))?.status()).toBe(200);
+  // Ve los datos bancarios (para dárselos a un jugador) pero no puede cambiarlos.
+  await s.goto("/panel/alta-k/cobros");
+  await expect(s.getByText("Solo el dueño del complejo puede cambiar los datos bancarios.", { exact: false })).toBeVisible();
+  await expect(s.getByRole("button", { name: "Guardar datos de cobro" })).toHaveCount(0);
+  for (const path of ["equipo", "ajustes", "canchas"]) expect((await s.goto(`/panel/alta-k/${path}`))?.status()).toBe(404);
+
+  // 4) Jugador sin cuenta: reserva con seña en la página pública nueva y el complejo la ve
+  const p = await browser.newPage({ extraHTTPHeaders: { "x-real-ip": "203.0.113.152" } });
+  await p.goto("/alta-k");
+  await expect(p.getByRole("heading", { level: 1, name: "Complejo Alta K" })).toBeVisible();
+  await p.getByRole("radiogroup", { name: "Fecha" }).getByRole("radio").nth(1).click();
+  await p.getByRole("radio", { name: /^Cancha Central/ }).click();
+  await p.getByRole("radio", { name: "90 min" }).click();
+  await p.getByRole("button", { name: /^20:00/ }).click();
+  await expect(p.getByText("Seña a transferir ahora")).toBeVisible();
+  await p.getByLabel("Nombre y apellido").fill("Primera Reserva");
+  await p.getByLabel("Teléfono").fill("11 5555-7777");
+  await p.getByLabel("Email").fill("primera@example.com");
+  await p.getByRole("button", { name: "Reservar y ver datos para transferir" }).click();
+  await expect(p.getByText("alta.k.mp")).toBeVisible();
+  await s.goto("/panel/alta-k/reservas");
+  await expect(s.getByText("Primera Reserva")).toBeVisible();
+  await Promise.all([ctx.close(), sctx.close(), p.close()]);
+});
