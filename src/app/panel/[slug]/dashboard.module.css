@@ -2,7 +2,7 @@
 .callout > span { flex: 1; }
 .callout:hover { filter: brightness(1.12); }
 
-.agendaLink { display: flex; align-items: center; gap: var(--sp-3); flex: 1; min-width: 0; color: inherit; text-decoration: none; }
+.agendaLink { display: flex; align-items: center; gap: var(--sp-3); flex: 1 1 240px; min-width: 0; color: inherit; text-decoration: none; }
 .agendaLink:hover strong { color: var(--lime); }
 .time { display: flex; flex-direction: column; font-variant-numeric: tabular-nums; font-weight: 750; min-width: 3.4rem; }
 .time small { font-weight: 500; color: var(--text-faint); font-size: var(--fs-xs); }
@@ -17,3 +17,19 @@
 .activity a { color: var(--text); text-decoration: none; font-weight: 600; font-size: var(--fs-sm); }
 .activity a:hover { color: var(--lime); }
 
+
+/* V2 etapa C */
+.tiles3 { display: grid; gap: var(--sp-3); grid-template-columns: repeat(auto-fit, minmax(min(100%, 200px), 1fr)); }
+.moneyGrid { display: grid; gap: var(--sp-4); grid-template-columns: repeat(2, minmax(0, 1fr)); }
+@media (min-width: 900px) { .moneyGrid { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
+.moneyGrid > div { container-type: inline-size; display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.moneyValue { font-size: clamp(0.95rem, 13cqi, 1.6rem); white-space: nowrap; font-weight: 750; letter-spacing: -0.02em; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.dueValue { color: var(--warning); }
+.owed { border-color: rgb(247 189 74 / 35%); }
+.agendaRow { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2) var(--sp-3); padding: var(--sp-3) var(--sp-4); border-bottom: 1px solid var(--border); }
+.agendaRow:last-child { border-bottom: 0; }
+.agendaSide { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: var(--sp-2); margin-left: auto; min-width: 0; }
+.agendaActions { display: flex; align-items: center; gap: var(--sp-2); }
+.busyNow { color: var(--warning); font-weight: 650; font-size: var(--fs-sm); }
+.freeNow { color: var(--lime); font-weight: 650; font-size: var(--fs-sm); }
+.occList li { display: flex; flex-direction: column; gap: 2px; }

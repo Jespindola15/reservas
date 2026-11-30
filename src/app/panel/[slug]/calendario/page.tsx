@@ -5,15 +5,20 @@ import { notFound } from "next/navigation";
 import { DateTime } from "luxon";
 import { ActionForm } from "@/components/ActionForm";
 import { Icon } from "@/components/shell/icons";
-import { StatusBadge } from "@/components/status/StatusBadge";
+import { SettleBalance } from "@/components/payments/SettleBalance";
+import { BookingStates } from "@/components/status/BookingStates";
+import { countryForTenant, whatsappLink } from "@/lib/contact/whatsapp";
+import { isAppError } from "@/lib/errors";
+import { getBookingPayments } from "@/modules/booking/payments";
+import { formatMoney } from "@/modules/booking/pricing";
+import { canSettle, financialState, OPERATIONAL_LABEL, operationalState } from "@/modules/booking/states";
 import ui from "@/components/ui.module.css";
 import { requireTenantPage } from "@/lib/auth/page";
-import { getCalendar, getMonthSummary } from "@/modules/booking/admin-queries";
-import { formatLocalTime, localMidnight, minutesToHHMM, todayIn } from "@/modules/booking/time";
+import { getBookingDetail, getCalendar, getMonthSummary } from "@/modules/booking/admin-queries";
+import { formatLocalDateTime, formatLocalTime, localMidnight, minutesToHHMM, todayIn } from "@/modules/booking/time";
 import { hasPermission } from "@/modules/access/authorize";
-import { createManualBookingAction, moveBookingAction } from "../actions";
+import { createManualBookingAction, moveBookingAction, settleBalanceAction } from "../actions";
 import { DragLayer } from "./DragLayer";
-import { STATUS_LABEL } from "../labels";
 import styles from "./calendar.module.css";
 
 export const metadata: Metadata = { title: "Calendario" };
@@ -21,7 +26,7 @@ export const metadata: Metadata = { title: "Calendario" };
 const ROW_MIN = 30; // minutos por fila
 const ROW_PX = 40;
 
-type SP = { view?: string; date?: string; court?: string; nueva?: string; time?: string; sport?: string; status?: string; grilla?: string; ver?: string };
+type SP = { view?: string; date?: string; court?: string; nueva?: string; time?: string; sport?: string; status?: string; grilla?: string; ver?: string; reserva?: string };
 const SPORT_LABEL: Record<string, string> = { FOOTBALL_5: "Fútbol 5", FOOTBALL_7: "Fútbol 7", FOOTBALL_8: "Fútbol 8", FOOTBALL_11: "Fútbol 11", PADEL: "Pádel", OTHER: "Otro" };
 
 export default async function CalendarPage({ params, searchParams }: { params: Promise<{ slug: string }>; searchParams: Promise<SP> }) {
@@ -57,7 +62,7 @@ export default async function CalendarPage({ params, searchParams }: { params: P
   const base = `/panel/${slug}/calendario`;
   const qs = (o: Partial<SP>) => {
     const p = new URLSearchParams();
-    const merged = { view, date, court: courtFilter, sport: sportFilter, status: statusFilter, ...o };
+    const merged = { view, date, court: courtFilter, sport: sportFilter, status: statusFilter, ver: sp.ver, grilla: sp.grilla, ...o };
     for (const [k, v] of Object.entries(merged)) if (v) p.set(k, String(v));
     return `${base}?${p.toString()}`;
   };
@@ -113,6 +118,10 @@ export default async function CalendarPage({ params, searchParams }: { params: P
         </section>
       ) : null}
 
+      {sp.reserva && /^[0-9a-f-]{36}$/i.test(sp.reserva) ? (
+        <QuickBooking slug={slug} bookingId={sp.reserva} closeHref={qs({ reserva: undefined })} access={access} />
+      ) : null}
+
       {cal.courts.length === 0 ? (
         <div className={ui.empty}><Icon name="courts" size={28} /><span>No hay canchas activas.</span><Link className={`${ui.button} ${ui.buttonSmall}`} href={`/panel/${slug}/canchas`}>Crear una cancha</Link></div>
       ) : month ? (
@@ -162,7 +171,7 @@ type Cal = Awaited<ReturnType<typeof getCalendar>>;
  * por hora: libre (un toque para reservar), ocupado (abre la reserva), bloqueado o ya pasado.
  * La lista completa de turnos del día queda plegada debajo.
  */
-function DayAgenda({ slug, tz, cal, date, qs, selected }: { slug: string; tz: string; cal: Cal; date: string; qs: (o: Partial<SP>) => string; selected?: string }) {
+function DayAgenda({ tz, cal, date, qs, selected }: { slug: string; tz: string; cal: Cal; date: string; qs: (o: Partial<SP>) => string; selected?: string }) {
   const midnight = localMidnight(date, tz)!;
   const minuteOf = (d: Date) => Math.round(DateTime.fromJSDate(d).diff(midnight, "minutes").minutes);
   const day = cal.windows[0]!;
@@ -208,10 +217,10 @@ function DayAgenda({ slug, tz, cal, date, qs, selected }: { slug: string; tz: st
                 if (x.state === "busy" && x.booking) {
                   return (
                     <li key={x.m}>
-                      <Link href={`/panel/${slug}/reservas/${x.booking.id}`} className={`${styles.hourCell} ${styles.hourBusy}`}>
+                      <Link href={`${qs({ reserva: x.booking.id })}#ficha-turno`} className={`${styles.hourCell} ${styles.hourBusy}`}>
                         <span className={styles.hourTime}>{hh}</span>
                         <span className={styles.hourWho}>{x.booking.customerName}</span>
-                        <StatusBadge status={x.booking.status} paymentStatus={x.booking.paymentStatus} />
+                        <BookingStates state={x.booking.state} paymentStatus={x.booking.paymentStatus} money={x.booking.money} currency={x.booking.currency} compact />
                       </Link>
                     </li>
                   );
@@ -243,10 +252,10 @@ function DayAgenda({ slug, tz, cal, date, qs, selected }: { slug: string; tz: st
           <ul className={ui.list} aria-label="Turnos del día">
             {items.map((b) => (
               <li key={b.id}>
-                <Link href={`/panel/${slug}/reservas/${b.id}`} className={ui.listRow}>
+                <Link href={`${qs({ reserva: b.id })}#ficha-turno`} className={ui.listRow}>
                   <span className={styles.agTime}>{formatLocalTime(b.startsAt, tz)}<small>{formatLocalTime(b.endsAt, tz)}</small></span>
                   <span className={ui.listMain}><strong>{b.customerName}</strong><span className={ui.faint}>{b.court.name}</span></span>
-                  <StatusBadge status={b.status} paymentStatus={b.paymentStatus} />
+                  <BookingStates state={b.state} paymentStatus={b.paymentStatus} money={b.money} currency={b.currency} compact />
                 </Link>
               </li>
             ))}
@@ -332,10 +341,10 @@ function DayGrid({ slug, tz, cal, date, qs, canMove }: { slug: string; tz: strin
                 return (
                   <Link
                     key={b.id}
-                    href={`/panel/${slug}/reservas/${b.id}`}
+                    href={`${qs({ reserva: b.id })}#ficha-turno`}
                     className={`${styles.event} ${styles[b.status] ?? ""} ${canMove && movable(b) ? styles.draggable : ""}`}
                     style={{ top: top(s), height: Math.max(ROW_PX, top(e) - top(s)) - 2 }}
-                    title={`${b.customerName} · ${formatLocalTime(b.startsAt, tz)}–${formatLocalTime(b.endsAt, tz)} · ${STATUS_LABEL[b.status]}${b.customerPhone ? ` · ${b.customerPhone}` : ""}`}
+                    title={`${b.customerName} · ${formatLocalTime(b.startsAt, tz)}–${formatLocalTime(b.endsAt, tz)} · ${eventMeta(b)}${b.customerPhone ? ` · ${b.customerPhone}` : ""}`}
                     draggable={false}
                     {...(canMove && movable(b)
                       ? { "data-booking-id": b.id, "data-version": b.version, "data-duration": b.durationMinutes, "data-from-court": b.courtId, "data-minute": s, "data-label": `${b.customerName} (${formatLocalTime(b.startsAt, tz)})` }
@@ -343,7 +352,7 @@ function DayGrid({ slug, tz, cal, date, qs, canMove }: { slug: string; tz: strin
                   >
                     <strong>{formatLocalTime(b.startsAt, tz)}–{formatLocalTime(b.endsAt, tz)}</strong>
                     <span>{b.customerName}</span>
-                    <span className={styles.eventMeta}>{STATUS_LABEL[b.status]}</span>
+                    <span className={styles.eventMeta}>{eventMeta(b)}</span>
                   </Link>
                 );
               })}
@@ -398,7 +407,7 @@ function MonthGrid({ month, qs, today, courts, courtFilter }: { month: Awaited<R
   );
 }
 
-function WeekGrid({ slug, tz, cal, qs, courts, courtFilter, today }: { slug: string; tz: string; cal: Cal; qs: (o: Partial<SP>) => string; courts: Cal["courts"]; courtFilter?: string; today: string }) {
+function WeekGrid({ tz, cal, qs, courts, courtFilter, today }: { slug: string; tz: string; cal: Cal; qs: (o: Partial<SP>) => string; courts: Cal["courts"]; courtFilter?: string; today: string }) {
   return (
     <>
       <form className={styles.filters}>
@@ -425,9 +434,10 @@ function WeekGrid({ slug, tz, cal, qs, courts, courtFilter, today }: { slug: str
               {closed ? <span className={`${styles.chip} ${styles.block}`}>{closed}</span> : null}
               {items.length === 0 && !closed ? <span className={ui.faint}>Sin reservas</span> : null}
               {items.map((b) => (
-                <Link key={b.id} href={`/panel/${slug}/reservas/${b.id}`} className={`${styles.weekEvent} ${styles[b.status] ?? ""}`}>
+                <Link key={b.id} href={`${qs({ reserva: b.id })}#ficha-turno`} className={`${styles.weekEvent} ${styles[b.status] ?? ""}`}>
                   <strong>{formatLocalTime(b.startsAt, tz)}</strong> {b.court.name}
                   <span>{b.customerName}</span>
+                  <span className={styles.eventMeta}>{eventMeta(b)}</span>
                 </Link>
               ))}
             </section>
@@ -478,5 +488,69 @@ function ManualForm({ slug, date, time, courtId, courts }: { slug: string; date:
       </div>
       <p className={ui.hint}>Se valida contra el horario habilitado y la base de datos impide superposiciones, aunque otro administrador esté cargando al mismo tiempo.</p>
     </ActionForm>
+  );
+}
+
+/** Texto corto del turno en la grilla: estado operativo y, si corresponde, el de pago (con texto, no solo color). */
+function eventMeta(b: Cal["bookings"][number]): string {
+  const op = OPERATIONAL_LABEL[b.state];
+  if (!b.money.enforceable) return op;
+  if (b.money.key === "PAID") return `${op} · Pagada`;
+  if (b.money.key === "NO_PRICE") return op;
+  return `${op} · Saldo ${formatMoney(b.money.due, b.currency)}`;
+}
+
+/**
+ * Ficha rápida de un turno, sin salir del calendario: contacto, estados, importes y cobro del saldo.
+ * Para reprogramar, cancelar o ver el historial se abre el detalle completo.
+ */
+async function QuickBooking({ slug, bookingId, closeHref, access }: {
+  slug: string;
+  bookingId: string;
+  closeHref: string;
+  access: NonNullable<Awaited<ReturnType<typeof requireTenantPage>>>;
+}) {
+  const { ctx, tenant, role } = access;
+  let data;
+  try {
+    data = await getBookingDetail(ctx, bookingId);
+  } catch (e) {
+    if (isAppError(e) && (e.code === "BOOKING_NOT_FOUND" || e.code === "VALIDATION_ERROR")) return null;
+    throw e;
+  }
+  const b = data.booking;
+  const pay = await getBookingPayments(ctx, b.id);
+  const sum = (k: string) => pay.payments.filter((p) => p.kind === k).reduce((a, p) => a + p.amount, 0);
+  const money = financialState(b.priceAmount, { deposits: sum("DEPOSIT"), payments: sum("PAYMENT"), refunds: sum("REFUND"), net: pay.balance.paid }, b.status);
+  const state = operationalState(b, new Date());
+  const tz = tenant.timezone;
+  const m = (c: number | null) => formatMoney(c, b.currency);
+  const wa = whatsappLink(b.customerPhone, `Hola ${b.customerName.split(" ")[0]}, te escribimos de ${tenant.name} por tu turno del ${formatLocalDateTime(b.startsAt, tz)} (${b.court.name}).`, countryForTenant(tenant));
+  return (
+    <section className={`${ui.card} ${styles.quick}`} aria-labelledby="ficha" id="ficha-turno">
+      <div className={ui.cardHeader}>
+        <div>
+          <p className={ui.eyebrow}>{b.code}</p>
+          <h2 id="ficha">{b.customerName}</h2>
+        </div>
+        <Link href={closeHref} className={ui.iconButton} aria-label="Cerrar ficha" scroll={false}><Icon name="close" /></Link>
+      </div>
+      <BookingStates state={state} paymentStatus={b.paymentStatus} money={money} currency={b.currency} />
+      <dl className={styles.quickDl}>
+        <dt>Turno</dt><dd>{formatLocalDateTime(b.startsAt, tz)} a {formatLocalTime(b.endsAt, tz)} · {b.court.name}</dd>
+        <dt>Precio total</dt><dd>{m(b.priceAmount)}</dd>
+        <dt>Abonado</dt><dd>{m(money.paid)}{money.deposit && money.extra ? ` (seña ${m(money.deposit)} + ${m(money.extra)})` : ""}</dd>
+        <dt>Saldo</dt><dd>{money.due === null ? "Precio a confirmar" : !money.enforceable ? "No exigible" : money.due === 0 ? "$ 0" : <strong>{m(money.due)}</strong>}</dd>
+        {b.customerPhone ? (<><dt>Teléfono</dt><dd><a href={`tel:${b.customerPhone.replace(/[^0-9+]/g, "")}`}>{b.customerPhone}</a></dd></>) : null}
+      </dl>
+      <div className={styles.quickActions}>
+        {hasPermission(role, "payment.record") && canSettle(money) ? (
+          <SettleBalance action={settleBalanceAction.bind(null, slug, b.id)} due={money.due!} currency={b.currency} customerName={b.customerName} idempotencyKey={randomUUID()} />
+        ) : null}
+        {wa ? <a className={`${ui.button} ${ui.buttonSecondary}`} href={wa} target="_blank" rel="noopener noreferrer"><Icon name="chat" />WhatsApp</a> : null}
+        <Link className={`${ui.button} ${ui.buttonSecondary}`} href={`/panel/${slug}/reservas/${b.id}`}>Abrir detalle<Icon name="chevron" size={16} /></Link>
+      </div>
+      <p className={ui.faint}>Para reprogramar o cancelar, abrí el detalle{hasPermission(role, "booking.manage") ? " o arrastrá el turno en la grilla" : ""}.</p>
+    </section>
   );
 }

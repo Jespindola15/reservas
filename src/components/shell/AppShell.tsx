@@ -1,13 +1,15 @@
 "use client";
 
 import Link from "next/link";
+import { FlashHost } from "./FlashHost";
 import { usePathname } from "next/navigation";
 import { useEffect, useState } from "react";
 import { Wordmark } from "@/components/Brand";
 import { Icon, type IconName } from "./icons";
 import styles from "./shell.module.css";
 
-export type NavItem = { href: string; label: string; icon: IconName; exact?: boolean; count?: number; external?: boolean };
+/** `also`: otras rutas que pertenecen a esta sección (p. ej. las páginas dentro de Configuración). */
+export type NavItem = { href: string; label: string; icon: IconName; exact?: boolean; count?: number; external?: boolean; also?: string[] };
 export type NavGroup = { title?: string; items: NavItem[] };
 
 /**
@@ -39,7 +41,8 @@ export function AppShell(props: {
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   }, [open]);
-  const isActive = (it: NavItem) => (it.exact ? pathname === it.href : pathname === it.href || pathname.startsWith(`${it.href}/`));
+  const under = (href: string) => pathname === href || pathname.startsWith(`${href}/`);
+  const isActive = (it: NavItem) => (it.exact ? pathname === it.href : under(it.href) || (it.also ?? []).some(under));
 
   const nav = (
     <nav aria-label="Secciones" className={styles.nav}>
@@ -121,6 +124,7 @@ export function AppShell(props: {
       ) : null}
 
       <main className={styles.main} id="contenido">{props.children}</main>
+      <FlashHost />
 
       {props.primaryAction ? (
         <Link href={props.primaryAction.href} className={styles.fab} aria-label={props.primaryAction.label}><Icon name="plus" size={24} /></Link>

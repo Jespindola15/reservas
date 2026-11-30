@@ -9,9 +9,9 @@ import { hasPermission } from "@/modules/access/authorize";
 import { formatMoney } from "@/modules/booking/pricing";
 import { formatLocalDateTime } from "@/modules/booking/time";
 import { getCustomer } from "@/modules/customers/service";
+import { BookingStates } from "@/components/status/BookingStates";
 import { countryForTenant, whatsappLink } from "@/lib/contact/whatsapp";
 import { saveCustomerNotesAction } from "../../actions";
-import { STATUS_LABEL } from "../../labels";
 
 export const metadata: Metadata = { title: "Cliente" };
 
@@ -26,7 +26,7 @@ export default async function CustomerPage({ params }: { params: Promise<{ slug:
     if (isAppError(e) && (e.code === "NOT_FOUND" || e.code === "VALIDATION_ERROR")) notFound();
     throw e;
   }
-  const { customer: c, bookings, stats } = data;
+  const { customer: c, bookings, upcoming, stats } = data;
   const tz = access.tenant.timezone;
 
   return (
@@ -45,7 +45,7 @@ export default async function CustomerPage({ params }: { params: Promise<{ slug:
           ["Última visita", stats.lastVisitAt ? formatLocalDateTime(stats.lastVisitAt, tz) : "—"],
           ["Total abonado", formatMoney(stats.totalPaid, access.tenant.currency ?? "ARS")],
           ["Cancelaciones", stats.cancelled],
-          ["Ausencias", stats.noShow],
+          ["Inasistencias", stats.noShow],
         ].map(([l, v]) => (
           <div key={l} className={ui.card}><div className={ui.stat}><span className={ui.statLabel}>{l}</span><span className={ui.statValue}>{v}</span></div></div>
         ))}
@@ -68,26 +68,48 @@ export default async function CustomerPage({ params }: { params: Promise<{ slug:
             </ActionForm>
           ) : c.notes ? <p>{c.notes}</p> : null}
         </section>
-        <section className={ui.card} style={{ gridColumn: "span 2" }} aria-labelledby="historial">
-          <div className={ui.cardHeader}><h2 id="historial">Historial de reservas</h2></div>
-          {bookings.length === 0 ? <p className={ui.empty}>Sin reservas.</p> : (
-            <div className={ui.tableWrap}>
-              <table className={`${ui.table} ${ui.tableResponsive}`}>
-                <thead><tr><th>Turno</th><th>Cancha</th><th>Importe</th><th>Estado</th></tr></thead>
-                <tbody>
-                  {bookings.map((b) => (
-                    <tr key={b.id}>
-                      <td><Link href={`/panel/${slug}/reservas/${b.id}`}>{formatLocalDateTime(b.startsAt, tz)}</Link><div className={ui.faint}>{b.durationMinutes} min · {b.code}</div></td>
-                      <td data-label="Cancha">{b.court.name}</td>
-                      <td data-label="Importe">{formatMoney(b.priceAmount, b.currency)}</td>
-                      <td data-label="Estado"><span className={`${ui.badge} ${ui[`badge${b.status}`] ?? ""}`}>{STATUS_LABEL[b.status]}</span>{b.cancelReason ? <div className={ui.faint}>{b.cancelReason}</div> : null}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          )}
-        </section>
+        <div className={ui.stack} style={{ gridColumn: "span 2", minWidth: 0 }}>
+          <section className={ui.card} aria-labelledby="proximas">
+            <div className={ui.cardHeader}><h2 id="proximas">Próximas reservas</h2></div>
+            {upcoming.length === 0 ? <p className={ui.muted}>No tiene reservas próximas.</p> : (
+              <div className={ui.tableWrap}>
+                <table className={`${ui.table} ${ui.tableResponsive}`}>
+                  <thead><tr><th>Turno</th><th>Cancha</th><th>Precio</th><th>Estado</th></tr></thead>
+                  <tbody>
+                    {upcoming.map((b) => (
+                      <tr key={b.id}>
+                        <td><Link href={`/panel/${slug}/reservas/${b.id}`}>{formatLocalDateTime(b.startsAt, tz)}</Link><div className={ui.faint}>{b.durationMinutes} min · {b.code}</div></td>
+                        <td data-label="Cancha">{b.court.name}</td>
+                        <td data-label="Precio">{formatMoney(b.priceAmount, b.currency)}</td>
+                        <td data-label="Estado"><BookingStates state={b.state} paymentStatus={b.paymentStatus} money={b.money} currency={b.currency} compact /></td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </section>
+          <section className={ui.card} aria-labelledby="historial">
+            <div className={ui.cardHeader}><h2 id="historial">Historial de reservas</h2>{stats.total > bookings.length + upcoming.length ? <span className={ui.faint}>Últimas {bookings.length} de {stats.total}</span> : null}</div>
+            {bookings.length === 0 ? <p className={ui.empty}>Sin reservas anteriores.</p> : (
+              <div className={ui.tableWrap}>
+                <table className={`${ui.table} ${ui.tableResponsive}`}>
+                  <thead><tr><th>Turno</th><th>Cancha</th><th>Precio</th><th>Estado</th></tr></thead>
+                  <tbody>
+                    {bookings.map((b) => (
+                      <tr key={b.id}>
+                        <td><Link href={`/panel/${slug}/reservas/${b.id}`}>{formatLocalDateTime(b.startsAt, tz)}</Link><div className={ui.faint}>{b.durationMinutes} min · {b.code}</div></td>
+                        <td data-label="Cancha">{b.court.name}</td>
+                        <td data-label="Precio">{formatMoney(b.priceAmount, b.currency)}</td>
+                        <td data-label="Estado"><BookingStates state={b.state} paymentStatus={b.paymentStatus} money={b.money} currency={b.currency} compact />{b.cancelReason ? <div className={ui.faint}>{b.cancelReason}</div> : null}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </section>
+        </div>
       </div>
     </>
   );

@@ -35,3 +35,9 @@
 .more > summary::before { content: "▸ "; }
 .more[open] > summary::before { content: "▾ "; }
 .more[open] > summary { margin-bottom: var(--sp-2); }
+
+/* V2 etapa C: datos para verificar, a la vista */
+.verify { display: flex; flex-wrap: wrap; gap: var(--sp-2) var(--sp-5); margin: 0; padding: var(--sp-3); border-radius: var(--radius); background: var(--surface-2); }
+.verify div { display: flex; flex-direction: column; min-width: 0; }
+.verify dt { color: var(--text-faint); font-size: var(--fs-xs); }
+.verify dd { margin: 0; font-weight: 600; overflow-wrap: anywhere; }

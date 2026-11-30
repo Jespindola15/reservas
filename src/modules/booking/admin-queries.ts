@@ -1,8 +1,10 @@
 import { z } from "zod";
-import type { BookingStatus, Prisma } from "@/generated/prisma/client";
+import { Prisma } from "@/generated/prisma/client";
 import { withTenant, type TenantContext } from "@/lib/db/tenant-context";
 import { AppError } from "@/lib/errors";
 import { parseOrThrow } from "@/lib/validation";
+import { paidTotalsByBooking } from "./payments";
+import { financialState, NO_PAYMENTS, operationalState } from "./states";
 import { dbDateToString, localMidnight, stringToDbDate, weekdayOf, windowsForDate } from "./time";
 
 /**
@@ -31,6 +33,11 @@ const BOOKING_LIST_SELECT = {
 } as const;
 
 const STATUSES = ["PENDING", "CONFIRMED", "CANCELLED", "REJECTED", "COMPLETED", "NO_SHOW", "EXPIRED"] as const;
+/** Filtros por estado FINANCIERO (derivado de los pagos registrados; no se guarda). */
+export const FINANCE_FILTERS = ["sin-pagos", "sena", "parcial", "pagada", "con-saldo"] as const;
+export const FINANCE_FILTER_LABEL: Record<(typeof FINANCE_FILTERS)[number], string> = {
+  "sin-pagos": "Sin pagos", sena: "Seña abonada", parcial: "Pago parcial", pagada: "Totalmente pagada", "con-saldo": "Con saldo pendiente",
+};
 
 export const bookingFiltersSchema = z.object({
   status: z.enum(STATUSES).optional(),
@@ -38,46 +45,74 @@ export const bookingFiltersSchema = z.object({
   from: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
   to: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
   q: z.string().trim().max(80).optional(),
+  finance: z.enum(FINANCE_FILTERS).optional(),
+  when: z.enum(["proximas", "anteriores"]).optional(),
   page: z.coerce.number().int().min(1).max(1000).default(1),
 });
 export type BookingFilters = z.input<typeof bookingFiltersSchema>;
 
 const PAGE_SIZE = 25;
 
-/** Listado filtrable (cancha, rango de fechas locales, estado, texto). */
-export async function listBookings(ctx: TenantContext, timezone: string, filters: BookingFilters) {
+/**
+ * Listado filtrable (cancha, rango de fechas locales, estado, texto, estado financiero, próximas o
+ * anteriores). El filtrado y el conteo se hacen en PostgreSQL (con los pagos agregados por reserva),
+ * así el total y la paginación son exactos sin importar cuántas reservas haya.
+ */
+export async function listBookings(ctx: TenantContext, timezone: string, filters: BookingFilters, now: Date = new Date()) {
   const f = parseOrThrow(bookingFiltersSchema, filters);
-  const where: Prisma.BookingWhereInput = { tenantId: ctx.tenantId };
-  if (f.status) where.status = f.status as BookingStatus;
-  if (f.courtId) where.courtId = f.courtId;
-  const startsAt: Prisma.DateTimeFilter = {};
-  if (f.from) {
-    const m = localMidnight(f.from, timezone);
-    if (m) startsAt.gte = m.toJSDate();
-  }
-  if (f.to) {
-    const m = localMidnight(f.to, timezone);
-    if (m) startsAt.lt = m.plus({ days: 1 }).toJSDate();
-  }
-  if (Object.keys(startsAt).length) where.startsAt = startsAt;
+  const cond: Prisma.Sql[] = [Prisma.sql`b.tenant_id = ${ctx.tenantId}::uuid`];
+  if (f.status) cond.push(Prisma.sql`b.status::text = ${f.status}`);
+  if (f.courtId) cond.push(Prisma.sql`b.court_id = ${f.courtId}::uuid`);
+  if (f.from) { const m = localMidnight(f.from, timezone); if (m) cond.push(Prisma.sql`b.starts_at >= ${m.toJSDate()}`); }
+  if (f.to) { const m = localMidnight(f.to, timezone); if (m) cond.push(Prisma.sql`b.starts_at < ${m.plus({ days: 1 }).toJSDate()}`); }
+  if (f.when === "proximas") cond.push(Prisma.sql`b.ends_at > ${now}`);
+  if (f.when === "anteriores") cond.push(Prisma.sql`b.ends_at <= ${now}`);
   // Sin comodines de LIKE provistos por el usuario.
   const q = f.q?.replace(/[%_\\]/g, "").trim();
-  if (q) {
-    where.OR = [
-      { customerName: { contains: q, mode: "insensitive" } },
-      { customerPhone: { contains: q } },
-      { code: { equals: q.toUpperCase() } },
-    ];
+  if (q) cond.push(Prisma.sql`(b.customer_name ILIKE ${`%${q}%`} OR b.customer_phone LIKE ${`%${q}%`} OR b.code = ${q.toUpperCase()})`);
+  const billable = Prisma.sql`b.status::text IN ('CONFIRMED','COMPLETED')`;
+  switch (f.finance) {
+    case "sin-pagos": cond.push(Prisma.sql`coalesce(p.net, 0) <= 0`); break;
+    case "sena": cond.push(Prisma.sql`coalesce(p.deposits, 0) > 0 AND coalesce(p.payments, 0) = 0 AND (b.price_amount IS NULL OR coalesce(p.net, 0) < b.price_amount)`); break;
+    case "parcial": cond.push(Prisma.sql`coalesce(p.payments, 0) > 0 AND b.price_amount IS NOT NULL AND coalesce(p.net, 0) < b.price_amount`); break;
+    case "pagada": cond.push(Prisma.sql`b.price_amount IS NOT NULL AND coalesce(p.net, 0) >= b.price_amount AND coalesce(p.net, 0) > 0`); break;
+    case "con-saldo": cond.push(Prisma.sql`${billable} AND b.price_amount IS NOT NULL AND coalesce(p.net, 0) < b.price_amount`); break;
   }
+  const asc = f.status === "PENDING" || f.when === "proximas";
   return withTenant(ctx, async (tx) => {
-    const total = await tx.booking.count({ where });
-    const rows = await tx.booking.findMany({
-      where,
-      orderBy: { startsAt: f.status === "PENDING" ? "asc" : "desc" },
-      skip: (f.page - 1) * PAGE_SIZE,
-      take: PAGE_SIZE,
-      select: BOOKING_LIST_SELECT,
-    });
+    const ids = await tx.$queryRaw<{ id: string; total: bigint }[]>`
+      SELECT b.id, count(*) OVER () AS total
+      FROM bookings b
+      LEFT JOIN (
+        SELECT booking_id,
+          sum(amount) FILTER (WHERE kind = 'DEPOSIT') AS deposits,
+          sum(amount) FILTER (WHERE kind = 'PAYMENT') AS payments,
+          sum(CASE WHEN kind = 'REFUND' THEN -amount ELSE amount END) AS net
+        FROM booking_payments WHERE tenant_id = ${ctx.tenantId}::uuid GROUP BY booking_id
+      ) p ON p.booking_id = b.id
+      WHERE ${Prisma.join(cond, " AND ")}
+      ORDER BY b.starts_at ${asc ? Prisma.sql`ASC` : Prisma.sql`DESC`}, b.id
+      LIMIT ${PAGE_SIZE} OFFSET ${(f.page - 1) * PAGE_SIZE}`;
+    let total = Number(ids[0]?.total ?? 0);
+    if (!ids.length && f.page > 1) {
+      // Página fuera de rango: se informa el total real igual.
+      const c = await tx.$queryRaw<{ n: bigint }[]>`SELECT count(*) AS n FROM bookings b LEFT JOIN (
+        SELECT booking_id, sum(amount) FILTER (WHERE kind = 'DEPOSIT') AS deposits, sum(amount) FILTER (WHERE kind = 'PAYMENT') AS payments,
+          sum(CASE WHEN kind = 'REFUND' THEN -amount ELSE amount END) AS net
+        FROM booking_payments WHERE tenant_id = ${ctx.tenantId}::uuid GROUP BY booking_id) p ON p.booking_id = b.id
+        WHERE ${Prisma.join(cond, " AND ")}`;
+      total = Number(c[0]?.n ?? 0);
+    }
+    const list = ids.length
+      ? await tx.booking.findMany({ where: { tenantId: ctx.tenantId, id: { in: ids.map((r) => r.id) } }, select: BOOKING_LIST_SELECT })
+      : [];
+    const byId = new Map(list.map((r) => [r.id, r]));
+    const paid = await paidTotalsByBooking(tx, ctx.tenantId, ids.map((r) => r.id));
+    const rows = ids.map((r) => byId.get(r.id)!).filter(Boolean).map((b) => ({
+      ...b,
+      state: operationalState(b, now),
+      money: financialState(b.priceAmount, paid.get(b.id) ?? NO_PAYMENTS, b.status),
+    }));
     return { rows, total, page: f.page, pages: Math.max(1, Math.ceil(total / PAGE_SIZE)) };
   });
 }
@@ -127,7 +162,7 @@ export async function getBookingDetail(ctx: TenantContext, bookingId: string) {
  * Trae las reservas y bloqueos de [inicio del día, fin + 6 h] para incluir
  * turnos de madrugada, y la franja de apertura de cada cancha para la grilla.
  */
-export async function getCalendar(ctx: TenantContext, timezone: string, q: { date: string; days: 1 | 7; courtId?: string }) {
+export async function getCalendar(ctx: TenantContext, timezone: string, q: { date: string; days: 1 | 7; courtId?: string }, now: Date = new Date()) {
   const start = localMidnight(q.date, timezone);
   if (!start) throw new AppError("VALIDATION_ERROR");
   const from = start.toJSDate();
@@ -141,7 +176,7 @@ export async function getCalendar(ctx: TenantContext, timezone: string, q: { dat
       select: { id: true, name: true, sport: true, allowedDurations: true, scheduleRules: { select: { weekday: true, openMinute: true, closeMinute: true } } },
     });
     const ids = courts.map((c) => c.id);
-    const bookings = await tx.booking.findMany({
+    const rawBookings = await tx.booking.findMany({
       where: {
         tenantId: ctx.tenantId,
         courtId: { in: ids },
@@ -152,6 +187,13 @@ export async function getCalendar(ctx: TenantContext, timezone: string, q: { dat
       orderBy: { startsAt: "asc" },
       select: BOOKING_LIST_SELECT,
     });
+    // Estado de pago de cada turno visible (una consulta agrupada).
+    const paid = await paidTotalsByBooking(tx, ctx.tenantId, rawBookings.map((b) => b.id));
+    const bookings = rawBookings.map((b) => ({
+      ...b,
+      state: operationalState(b, now),
+      money: financialState(b.priceAmount, paid.get(b.id) ?? NO_PAYMENTS, b.status),
+    }));
     const blocks = await tx.availabilityBlock.findMany({
       where: { tenantId: ctx.tenantId, courtId: { in: ids }, startsAt: { lt: to }, endsAt: { gt: from } },
       select: { id: true, courtId: true, startsAt: true, endsAt: true, reason: true },

@@ -197,6 +197,27 @@ export async function recordPaymentAction(slug: string, bookingId: string, _p: A
   });
 }
 
+/**
+ * "Marcar como totalmente pagado". El importe NO viene del navegador: el servidor recalcula el saldo
+ * con la reserva bloqueada y solo registra si coincide con el que vio la persona (expectedDue).
+ */
+export async function settleBalanceAction(slug: string, bookingId: string, _p: ActionResult, fd: FormData) {
+  return runAction("booking.payment.settle", async () => {
+    const { ctx, user, tenant } = await requireTenant(slug, "payment.record");
+    const { settleBalance } = await import("@/modules/booking/payments");
+    const { formatMoney } = await import("@/modules/booking/pricing");
+    const r = await settleBalance(ctx, {
+      bookingId,
+      method: String(fd.get("method") ?? "CASH") as "CASH",
+      expectedDue: String(fd.get("expectedDue") ?? ""),
+      idempotencyKey: String(fd.get("idempotencyKey") ?? ""),
+    }, { type: "USER", userId: user.id });
+    revalidatePath(`/panel/${slug}`, "layout");
+    if (r.replayed) return "Ese cobro ya estaba registrado: no se duplicó.";
+    return `Listo: se registraron ${formatMoney(r.amount, tenant.currency)}. La reserva quedó totalmente pagada.`;
+  });
+}
+
 export async function voidPaymentAction(slug: string, bookingId: string, paymentId: string, _p: ActionResult, _fd: FormData) {
   return runAction("booking.payment.void", async () => {
     const { ctx, user } = await requireTenant(slug, "payment.void");

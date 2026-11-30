@@ -1,6 +1,8 @@
 import { z } from "zod";
 import type { Prisma } from "@/generated/prisma/client";
 import { audit, type Actor } from "@/lib/audit";
+import { paidTotalsByBooking } from "@/modules/booking/payments";
+import { financialState, NO_PAYMENTS, operationalState } from "@/modules/booking/states";
 import { withTenant, type TenantContext } from "@/lib/db/tenant-context";
 import { AppError } from "@/lib/errors";
 import { parseOrThrow } from "@/lib/validation";
@@ -170,7 +172,7 @@ export async function findDuplicateCustomers(ctx: TenantContext) {
   });
 }
 
-export async function getCustomer(ctx: TenantContext, customerId: string) {
+export async function getCustomer(ctx: TenantContext, customerId: string, now: Date = new Date()) {
   parseOrThrow(z.uuid(), customerId);
   return withTenant(ctx, async (tx) => {
     const customer = await tx.customer.findFirst({
@@ -178,24 +180,42 @@ export async function getCustomer(ctx: TenantContext, customerId: string) {
       select: { id: true, name: true, phone: true, email: true, notes: true, createdAt: true },
     });
     if (!customer) throw new AppError("NOT_FOUND");
-    const bookings = await tx.booking.findMany({
-      where: { tenantId: ctx.tenantId, customerId },
+    const select = { id: true, code: true, status: true, startsAt: true, endsAt: true, expiresAt: true, durationMinutes: true, priceAmount: true, currency: true, cancelReason: true, paymentStatus: true, court: { select: { name: true } } } as const;
+    // Próximas (activas y sin terminar), de la más cercana a la más lejana.
+    const upcomingRaw = await tx.booking.findMany({
+      where: { tenantId: ctx.tenantId, customerId, endsAt: { gt: now }, status: { in: ["PENDING", "CONFIRMED"] } },
+      orderBy: { startsAt: "asc" },
+      take: 20,
+      select,
+    });
+    // Historial para mostrar (las últimas 100); los CONTADORES se calculan sobre todas.
+    const historyRaw = await tx.booking.findMany({
+      where: { tenantId: ctx.tenantId, customerId, NOT: { id: { in: upcomingRaw.map((b) => b.id) } } },
       orderBy: { startsAt: "desc" },
       take: 100,
-      select: { id: true, code: true, status: true, startsAt: true, durationMinutes: true, priceAmount: true, currency: true, cancelReason: true, court: { select: { name: true } } },
+      select,
     });
-    const by = (s: string[]) => bookings.filter((b) => s.includes(b.status)).length;
-    const now = new Date();
-    const visited = bookings.filter((b) => (b.status === "CONFIRMED" || b.status === "COMPLETED") && b.startsAt < now);
+    const counts = await tx.booking.groupBy({ by: ["status"], where: { tenantId: ctx.tenantId, customerId }, _count: { _all: true } });
+    const by = (st: string[]) => counts.filter((c) => st.includes(c.status)).reduce((a, c) => a + c._count._all, 0);
+    const visitWhere = { tenantId: ctx.tenantId, customerId, status: { in: ["CONFIRMED", "COMPLETED"] as ("CONFIRMED" | "COMPLETED")[] }, startsAt: { lt: now } };
+    const visits = await tx.booking.count({ where: visitWhere });
+    const last = await tx.booking.findFirst({ where: visitWhere, orderBy: { startsAt: "desc" }, select: { startsAt: true } });
     const paid = await paidByCustomer(tx, ctx.tenantId, [customerId]);
+    const totals = await paidTotalsByBooking(tx, ctx.tenantId, [...upcomingRaw, ...historyRaw].map((b) => b.id));
+    const withMoney = <T extends { id: string; status: string; startsAt: Date; endsAt: Date; expiresAt: Date | null; priceAmount: number | null }>(b: T) => ({
+      ...b,
+      state: operationalState(b, now),
+      money: financialState(b.priceAmount, totals.get(b.id) ?? NO_PAYMENTS, b.status),
+    });
     return {
       customer,
-      bookings,
+      upcoming: upcomingRaw.map(withMoney),
+      bookings: historyRaw.map(withMoney),
       stats: {
-        visits: visited.length,
-        lastVisitAt: visited[0]?.startsAt ?? null,
+        visits,
+        lastVisitAt: last?.startsAt ?? null,
         totalPaid: paid.get(customerId) ?? 0,
-        total: bookings.length,
+        total: by(["PENDING", "CONFIRMED", "CANCELLED", "REJECTED", "COMPLETED", "NO_SHOW", "EXPIRED"]),
         confirmed: by(["CONFIRMED", "COMPLETED"]),
         cancelled: by(["CANCELLED"]),
         noShow: by(["NO_SHOW"]),

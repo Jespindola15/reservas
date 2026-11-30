@@ -105,3 +105,55 @@ export async function exportCustomersCsv(ctx: TenantContext, actor: Actor) {
     );
   });
 }
+
+const KIND_ES: Record<string, string> = { DEPOSIT: "Seña", PAYMENT: "Pago", REFUND: "Devolución" };
+const METHOD_ES: Record<string, string> = { CASH: "Efectivo", TRANSFER: "Transferencia", CARD: "Tarjeta", MERCADOPAGO_MANUAL: "Mercado Pago (manual)", OTHER: "Otro" };
+const pesos = (cents: number) => (cents / 100).toFixed(2);
+
+/** Cobros según FECHA DE PAGO (V2 etapa C). Mismos filtros que Finanzas. Importes en pesos. */
+export async function exportPaymentsCsv(
+  ctx: TenantContext, timezone: string, period: { from: string; to: string }, filters: { courtId?: string; sport?: string }, actor: Actor,
+) {
+  const start = localMidnight(period.from, timezone)?.toJSDate();
+  const end = localMidnight(period.to, timezone)?.plus({ days: 1 }).toJSDate();
+  if (!start || !end) throw new AppError("VALIDATION_ERROR");
+  const booking: Prisma.BookingWhereInput = {
+    ...(filters.courtId ? { courtId: filters.courtId } : {}),
+    ...(filters.sport ? { court: { sport: filters.sport as never } } : {}),
+  };
+  const where: Prisma.BookingPaymentWhereInput = { tenantId: ctx.tenantId, paidAt: { gte: start, lt: end }, ...(Object.keys(booking).length ? { booking } : {}) };
+  return withTenant(ctx, async (tx) => {
+    const count = await tx.bookingPayment.count({ where });
+    if (count > EXPORT_MAX_ROWS) throw new AppError("LIMIT_REACHED", { resource: "export", max: EXPORT_MAX_ROWS, count });
+    const rows = await tx.bookingPayment.findMany({
+      where,
+      orderBy: [{ paidAt: "asc" }, { id: "asc" }],
+      select: { kind: true, method: true, amount: true, paidAt: true, note: true, booking: { select: { code: true, customerName: true, startsAt: true, currency: true, court: { select: { name: true } } } } },
+    });
+    await audit(tx, { tenantId: ctx.tenantId, actor, action: "data.exported", entityType: "booking", entityId: null, metadata: { kind: "payments", rows: rows.length, period, filters } });
+    const local = (d: Date) => DateTime.fromJSDate(d, { zone: timezone }).toFormat("yyyy-MM-dd HH:mm");
+    return toCsv(
+      ["Fecha de pago (hora local)", "Tipo", "Medio", "Importe", "Moneda", "Reserva", "Cliente", "Cancha", "Turno (hora local)", "Nota"],
+      rows.map((r) => [
+        local(r.paidAt), KIND_ES[r.kind] ?? r.kind, METHOD_ES[r.method] ?? r.method,
+        (r.kind === "REFUND" ? "-" : "") + pesos(r.amount), r.booking.currency, r.booking.code, r.booking.customerName, r.booking.court.name, local(r.booking.startsAt), r.note ?? "",
+      ]),
+    );
+  });
+}
+
+/** Actividad según FECHA DEL TURNO, un renglón por día (V2 etapa C). Importes en pesos. */
+export async function exportActivityCsv(
+  ctx: TenantContext, timezone: string, period: { from: string; to: string }, filters: { courtId?: string; sport?: string }, actor: Actor,
+) {
+  const { getActivity } = await import("@/modules/dashboard/activity");
+  const a = await getActivity(ctx, timezone, period, filters);
+  await withTenant(ctx, (tx) => audit(tx, { tenantId: ctx.tenantId, actor, action: "data.exported", entityType: "booking", entityId: null, metadata: { kind: "activity", rows: a.days.length, period, filters } }));
+  return toCsv(
+    ["Día", "Turnos facturables", "Proyectado", "Turnos finalizados", "Valor finalizado", "Abonado", "Saldo exigible", "Saldo de finalizados", "Pendientes de confirmar", "Canceladas/rechazadas/vencidas", "Cobrado en cancelaciones", "Inasistencias", "Cobrado en inasistencias", "Sin precio"],
+    a.days.map((d) => [
+      d.day, d.billable, pesos(d.projected), d.finished, pesos(d.finishedValue), pesos(d.paid), pesos(d.due), pesos(d.finishedDue),
+      d.pending, d.closed, pesos(d.closedPaid), d.noShow, pesos(d.noShowPaid), d.withoutPrice,
+    ]),
+  );
+}

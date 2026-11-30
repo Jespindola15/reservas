@@ -29,50 +29,37 @@ export default async function PanelLayout({ children, params }: { children: Reac
   const badges = await panelBadges(access.ctx).catch(() => ({ unread: 0, transfers: 0, incidents: 0 }));
   const b = `/panel/${slug}`;
 
+  // Ocho secciones con una responsabilidad clara cada una. Configuración agrupa todo lo que se
+  // ajusta de vez en cuando (canchas, horarios, página, cobros, reglas, equipo, plan).
+  const config = ["canchas", "horarios", "pagina", "opiniones", "cobros", "plan", "equipo", "ajustes", "bienvenida"].map((x) => `${b}/${x}`);
   const groups: NavGroup[] = [
     {
       items: [
-        { href: b, label: "Hoy", icon: "dashboard", exact: true },
+        { href: b, label: "Inicio", icon: "dashboard", exact: true },
         { href: `${b}/calendario`, label: "Calendario", icon: "calendar" },
         { href: `${b}/reservas`, label: "Reservas", icon: "list" },
         { href: `${b}/transferencias`, label: "Transferencias", icon: "transfer", count: badges.transfers + badges.incidents },
         { href: `${b}/clientes`, label: "Clientes", icon: "users" },
-        { href: `${b}/avisos`, label: "Avisos", icon: "bell", count: badges.unread },
-      ],
-    },
-    ...(can("court.manage")
-      ? [
-          {
-            title: "Complejo",
-            items: [
-              { href: `${b}/canchas`, label: "Canchas y precios", icon: "courts" },
-              { href: `${b}/horarios`, label: "Feriados y bloqueos", icon: "clock" },
-              { href: `${b}/pagina`, label: "Página y fotos", icon: "camera" },
-              { href: `${b}/opiniones`, label: "Opiniones", icon: "reviews" },
-            ] satisfies NavItem[],
-          },
-          {
-            title: "Negocio",
-            items: [
+        ...(can("stats.read")
+          ? ([
               { href: `${b}/finanzas`, label: "Finanzas", icon: "finance" },
               { href: `${b}/estadisticas`, label: "Estadísticas", icon: "stats" },
-              { href: `${b}/cobros`, label: "Datos de cobro", icon: "wallet" },
-              { href: `${b}/plan`, label: "Plan y suscripción", icon: "plan" },
-            ] satisfies NavItem[],
-          },
-          {
-            title: "Configuración",
-            items: [
-              { href: `${b}/equipo`, label: "Usuarios y permisos", icon: "userCog" },
-              { href: `${b}/ajustes`, label: "Reglas de reserva", icon: "settings" },
-            ] satisfies NavItem[],
-          },
-        ]
-      : []),
-    { items: [{ href: `/${slug}`, label: "Ver mi página pública", icon: "external", external: true }] },
+            ] satisfies NavItem[])
+          : []),
+        ...(can("tenant.settings")
+          ? ([{ href: `${b}/configuracion`, label: "Configuración", icon: "settings", also: config }] satisfies NavItem[])
+          : []),
+      ],
+    },
+    {
+      items: [
+        { href: `${b}/avisos`, label: "Avisos", icon: "bell", count: badges.unread },
+        { href: `/${slug}`, label: "Ver mi página pública", icon: "external", external: true },
+      ],
+    },
   ];
   const tabs: NavItem[] = [
-    { href: b, label: "Hoy", icon: "dashboard", exact: true },
+    { href: b, label: "Inicio", icon: "dashboard", exact: true },
     { href: `${b}/calendario`, label: "Calendario", icon: "calendar" },
     { href: `${b}/reservas`, label: "Reservas", icon: "list" },
     { href: `${b}/transferencias`, label: "Pagos", icon: "transfer", count: badges.transfers },

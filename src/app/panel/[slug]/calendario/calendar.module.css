@@ -119,3 +119,11 @@
 .hourBusy .hourWho { color: var(--text); font-weight: 600; }
 .hourBlocked { opacity: 0.7; background: repeating-linear-gradient(135deg, transparent 0 6px, rgb(255 255 255 / 4%) 6px 12px); }
 .hourPast { opacity: 0.4; }
+
+/* V2 etapa C: ficha rápida del turno */
+.quick { margin-bottom: var(--sp-5); border-color: var(--border-strong); display: flex; flex-direction: column; gap: var(--sp-3); }
+.quickDl { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 0.4rem 1rem; margin: 0; }
+.quickDl dt { color: var(--text-faint); font-size: 0.85rem; }
+.quickDl dd { margin: 0; min-width: 0; overflow-wrap: anywhere; }
+@media (max-width: 480px) { .quickDl { grid-template-columns: minmax(0, 1fr); gap: 0.1rem; } .quickDl dd { margin-bottom: 0.4rem; } }
+.quickActions { display: flex; flex-wrap: wrap; gap: var(--sp-2); align-items: flex-start; }

@@ -18,6 +18,7 @@ const ACTIONS: Record<string, string> = {
   "booking.player_cancelled": "Cancelada por el jugador (Mis turnos)",
   "booking.claimed_by_player": "Vinculada a la cuenta del jugador",
   "booking.payment.recorded": "Pago registrado",
+  "booking.payment.settled": "Saldo cobrado (pago total)",
   "booking.payment.voided": "Pago anulado",
   "booking.series.created": "Turno fijo creado",
   "booking.series.cancelled": "Turno fijo cancelado",

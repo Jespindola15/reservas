@@ -11,6 +11,9 @@ import { hasPermission } from "@/modules/access/authorize";
 import { getBookingDetail } from "@/modules/booking/admin-queries";
 import { getBookingPayments, KIND_LABEL, METHOD_LABEL, PAYMENT_METHODS } from "@/modules/booking/payments";
 import { countryForTenant, whatsappLink } from "@/lib/contact/whatsapp";
+import { SettleBalance } from "@/components/payments/SettleBalance";
+import { BookingStates } from "@/components/status/BookingStates";
+import { canSettle, financialState, operationalState } from "@/modules/booking/states";
 import { formatMoney } from "@/modules/booking/pricing";
 import { formatLocalDateTime, formatLocalTime } from "@/modules/booking/time";
 import { listCourtsAdmin } from "@/modules/courts/service";
@@ -23,10 +26,11 @@ import {
   rescheduleBookingAction,
   saveInternalNotesAction,
   recordPaymentAction,
+  settleBalanceAction,
   voidPaymentAction,
   cancelSeriesAction,
 } from "../../actions";
-import { STATUS_LABEL, actionLabel } from "../../labels";
+import { actionLabel } from "../../labels";
 import styles from "./detail.module.css";
 
 export const metadata: Metadata = { title: "Detalle de reserva" };
@@ -63,6 +67,9 @@ export default async function BookingDetailPage({ params, searchParams }: { para
   const courts = active && canManage ? (await listCourtsAdmin(ctx)).filter((c) => c.isActive) : [];
   const local = DateTime.fromJSDate(b.startsAt, { zone: tz });
   const pay = await getBookingPayments(ctx, b.id);
+  const sum = (k: string) => pay.payments.filter((p) => p.kind === k).reduce((a, p) => a + p.amount, 0);
+  const money = financialState(b.priceAmount, { deposits: sum("DEPOSIT"), payments: sum("PAYMENT"), refunds: sum("REFUND"), net: pay.balance.paid }, b.status);
+  const state = operationalState(b, now);
   const canPay = hasPermission(role, "payment.record");
   const canVoid = hasPermission(role, "payment.void");
   const wa = whatsappLink(
@@ -84,7 +91,7 @@ export default async function BookingDetailPage({ params, searchParams }: { para
           <p className={ui.eyebrow}><Link href={`/panel/${slug}/reservas`}>Reservas</Link> / {b.code}</p>
           <h1>{b.customerName}</h1>
         </div>
-        <span className={`${ui.badge} ${ui[`badge${expired ? "EXPIRED" : b.status}`] ?? ""}`}>{expired ? "Vencida" : STATUS_LABEL[b.status]}</span>
+        <BookingStates state={state} paymentStatus={b.paymentStatus} money={money} currency={b.currency} />
       </header>
 
       {ok && OK_MESSAGES[ok] ? <p role="status" className={`${ui.alert} ${ui.alertOk}`} style={{ marginBottom: "1rem" }}>{OK_MESSAGES[ok]}</p> : null}
@@ -98,8 +105,10 @@ export default async function BookingDetailPage({ params, searchParams }: { para
               <dt>Cancha</dt><dd>{b.court.name}</dd>
               <dt>Fecha</dt><dd>{formatLocalDateTime(b.startsAt, tz)} a {formatLocalTime(b.endsAt, tz)}</dd>
               <dt>Duración</dt><dd>{b.durationMinutes} min</dd>
-              <dt>Importe</dt><dd>{formatMoney(b.priceAmount, b.currency)}</dd>
-              <dt>Abonado</dt><dd>{formatMoney(pay.balance.paid, b.currency)}</dd>
+              <dt>Precio total</dt><dd>{formatMoney(b.priceAmount, b.currency)}</dd>
+              <dt>Seña abonada</dt><dd>{formatMoney(money.deposit, b.currency)}</dd>
+              {money.extra ? (<><dt>Pagos adicionales</dt><dd>{formatMoney(money.extra, b.currency)}</dd></>) : null}
+              <dt>Total abonado</dt><dd>{formatMoney(pay.balance.paid, b.currency)}</dd>
               <dt>Saldo</dt><dd>{pay.balance.due === null ? "Precio a confirmar" : pay.balance.due === 0 ? <span className={`${ui.badge} ${ui.badgeCONFIRMED}`}>Saldado</span> : pay.balance.enforceable ? <strong>{formatMoney(pay.balance.due, b.currency)}</strong> : <span>{formatMoney(pay.balance.due, b.currency)} sin cobrar <span className={ui.cellSub}>Inasistencia: no hay una política de cargo definida, así que no se considera deuda.</span></span>}</dd>
               {b.series ? (<><dt>Turno fijo</dt><dd>Se repite cada semana hasta el {b.series.endsOn.toISOString().slice(0, 10).split("-").reverse().join("/")}</dd></>) : null}
               <dt>Origen</dt><dd>{b.source === "ONLINE" ? "Página pública" : "Carga manual"}</dd>
@@ -211,7 +220,15 @@ export default async function BookingDetailPage({ params, searchParams }: { para
                 ))}
               </ul>
             ) : <p className={ui.muted}>Todavía no se registraron pagos.</p>}
+            {canPay && canSettle(money) ? (
+              <div className={styles.settle}>
+                <p className={ui.muted}>Saldo pendiente: <strong>{formatMoney(money.due, b.currency)}</strong>. Cuando lo paguen en el complejo, registralo con un toque.</p>
+                <SettleBalance action={settleBalanceAction.bind(null, slug, b.id)} due={money.due!} currency={b.currency} customerName={b.customerName} idempotencyKey={randomUUID()} />
+              </div>
+            ) : null}
             {canPay ? (
+              <details className={ui.details} open={!canSettle(money) && pay.payments.length === 0}>
+              <summary>Registrar otro pago (seña, pago parcial o devolución)</summary>
               <ActionForm action={recordPaymentAction.bind(null, slug, b.id)} submitLabel="Registrar" variant="secondary" className={ui.stack} idempotencyKey={randomUUID()} resetOnSuccess>
                 <div className={ui.grid2}>
                   <label className={ui.field}><span className={ui.label}>Tipo</span>
@@ -232,6 +249,7 @@ export default async function BookingDetailPage({ params, searchParams }: { para
                   </label>
                 </div>
               </ActionForm>
+              </details>
             ) : null}
           </section>
 

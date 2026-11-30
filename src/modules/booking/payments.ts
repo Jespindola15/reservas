@@ -2,6 +2,7 @@ import { z } from "zod";
 import type { PaymentKind } from "@/generated/prisma/client";
 import { audit, type Actor } from "@/lib/audit";
 import { withTenant, type TenantContext, type Tx } from "@/lib/db/tenant-context";
+import type { PaidTotals } from "./states";
 import { AppError } from "@/lib/errors";
 import { parseOrThrow } from "@/lib/validation";
 
@@ -69,6 +70,39 @@ export async function getBookingPayments(ctx: TenantContext, bookingId: string) 
 
 export async function recordPayment(ctx: TenantContext, raw: z.input<typeof paymentSchema>, actor: Actor) {
   const data = parseOrThrow(paymentSchema, raw);
+  return registerPayment(ctx, data, actor, null);
+}
+
+export const settleSchema = z.object({
+  bookingId: z.uuid(),
+  method: z.enum(PAYMENT_METHODS),
+  /** Saldo que vio la persona al confirmar (centavos). Si cambió, no se registra nada. */
+  expectedDue: z.coerce.number().int().min(1).max(100_000_000),
+  idempotencyKey: z.string().regex(/^[A-Za-z0-9_-]{16,80}$/),
+});
+
+/**
+ * "Marcar como totalmente pagado": registra como PAGO exactamente el saldo pendiente que calcula
+ * el SERVIDOR en este momento (con la reserva bloqueada). Usa el mismo registro, la misma
+ * idempotencia, el mismo bloqueo y la misma auditoría que cualquier otro pago: no es un sistema aparte.
+ *  - Solo para turnos confirmados o jugados con precio definido (inasistencias y reservas
+ *    cerradas no tienen saldo exigible).
+ *  - Si el saldo cambió desde que se mostró (otro pago entretanto), no registra nada.
+ *  - Si ya está pagada, no registra nada.
+ */
+export async function settleBalance(ctx: TenantContext, raw: z.input<typeof settleSchema>, actor: Actor) {
+  const d = parseOrThrow(settleSchema, raw);
+  return registerPayment(
+    ctx,
+    { bookingId: d.bookingId, kind: "PAYMENT", method: d.method, amount: 0, note: "Saldo total", idempotencyKey: d.idempotencyKey },
+    actor,
+    { expectedDue: d.expectedDue },
+  );
+}
+
+type PaymentData = z.output<typeof paymentSchema>;
+
+async function registerPayment(ctx: TenantContext, data: PaymentData, actor: Actor, settle: { expectedDue: number } | null) {
   const run = () => withTenant(ctx, async (tx) => {
     await lockBooking(tx, ctx.tenantId, data.bookingId);
     const booking = await tx.booking.findFirst({ where: { id: data.bookingId, tenantId: ctx.tenantId }, select: { id: true, priceAmount: true, status: true } });
@@ -82,29 +116,40 @@ export async function recordPayment(ctx: TenantContext, raw: z.input<typeof paym
         select: { id: true, bookingId: true, kind: true, method: true, amount: true },
       });
       if (same) {
-        if (same.bookingId !== booking.id || same.kind !== data.kind || same.method !== data.method || same.amount !== data.amount) {
+        const sameAmount = settle ? true : same.amount === data.amount;
+        if (same.bookingId !== booking.id || same.kind !== data.kind || same.method !== data.method || !sameAmount) {
           throw new AppError("IDEMPOTENCY_MISMATCH");
         }
-        return { id: same.id, replayed: true, balance: computeBalance(booking.priceAmount, previous, booking.status) };
+        return { id: same.id, replayed: true, amount: same.amount, balance: computeBalance(booking.priceAmount, previous, booking.status) };
       }
     }
 
     const before = computeBalance(booking.priceAmount, previous, booking.status);
-    if (data.kind === "REFUND" && data.amount > before.paid) throw new AppError("VALIDATION_ERROR", { field: "amount", reason: "refund_exceeds_paid" });
+    let amount = data.amount;
+    if (settle) {
+      if (!["CONFIRMED", "COMPLETED"].includes(booking.status) || before.due === null) throw new AppError("SETTLE_NOT_ALLOWED");
+      if (before.due === 0) throw new AppError("BOOKING_ALREADY_PAID");
+      if (before.due !== settle.expectedDue) throw new AppError("BALANCE_CHANGED", { due: before.due });
+      amount = before.due;
+    }
+    if (data.kind === "REFUND" && amount > before.paid) throw new AppError("VALIDATION_ERROR", { field: "amount", reason: "refund_exceeds_paid" });
     if (data.kind !== "REFUND" && ["REJECTED", "EXPIRED"].includes(booking.status)) throw new AppError("VALIDATION_ERROR", { reason: "booking_not_active" });
     // Tope: lo cobrado nunca supera el precio de la reserva (si el precio está definido).
-    if (data.kind !== "REFUND" && before.due !== null && data.amount > before.due) {
-      throw new AppError("PAYMENT_EXCEEDS_BALANCE", { due: before.due, amount: data.amount });
+    if (data.kind !== "REFUND" && before.due !== null && amount > before.due) {
+      throw new AppError("PAYMENT_EXCEEDS_BALANCE", { due: before.due, amount });
     }
     const p = await tx.bookingPayment.create({
       data: {
-        tenantId: ctx.tenantId, bookingId: booking.id, kind: data.kind, method: data.method, amount: data.amount, note: data.note,
+        tenantId: ctx.tenantId, bookingId: booking.id, kind: data.kind, method: data.method, amount, note: data.note,
         recordedByUserId: actor.type === "USER" ? actor.userId : null, idempotencyKey: data.idempotencyKey ?? null,
       },
       select: { id: true },
     });
-    await audit(tx, { tenantId: ctx.tenantId, actor, action: "booking.payment.recorded", entityType: "booking", entityId: booking.id, metadata: { paymentId: p.id, kind: data.kind, method: data.method, amount: data.amount, dueBefore: before.due } });
-    return { id: p.id, replayed: false, balance: computeBalance(booking.priceAmount, [...previous, { kind: data.kind, amount: data.amount }], booking.status) };
+    await audit(tx, {
+      tenantId: ctx.tenantId, actor, action: settle ? "booking.payment.settled" : "booking.payment.recorded", entityType: "booking", entityId: booking.id,
+      metadata: { paymentId: p.id, kind: data.kind, method: data.method, amount, dueBefore: before.due },
+    });
+    return { id: p.id, replayed: false, amount, balance: computeBalance(booking.priceAmount, [...previous, { kind: data.kind, amount }], booking.status) };
   });
   try {
     return await run();
@@ -148,4 +193,26 @@ export async function getBookingHistory(ctx: TenantContext, bookingId: string) {
     const nameOf = new Map(users.map((u) => [u.id, u.name]));
     return rows.map((r) => ({ ...r, actorName: r.actorUserId ? (nameOf.get(r.actorUserId) ?? "Usuario") : r.actorType === "PUBLIC" ? "Jugador (online)" : "Sistema" }));
   });
+}
+
+/**
+ * Totales de pagos por reserva (una sola consulta agrupada, sin límite de filas).
+ * Se usa en listados, calendario e inicio para derivar el estado financiero.
+ */
+export async function paidTotalsByBooking(tx: Tx, tenantId: string, bookingIds: string[]): Promise<Map<string, PaidTotals>> {
+  const out = new Map<string, PaidTotals>();
+  if (!bookingIds.length) return out;
+  const rows = await tx.$queryRaw<{ booking_id: string; deposits: bigint; payments: bigint; refunds: bigint }[]>`
+    SELECT booking_id,
+      coalesce(sum(amount) FILTER (WHERE kind = 'DEPOSIT'), 0)::bigint AS deposits,
+      coalesce(sum(amount) FILTER (WHERE kind = 'PAYMENT'), 0)::bigint AS payments,
+      coalesce(sum(amount) FILTER (WHERE kind = 'REFUND'), 0)::bigint AS refunds
+    FROM booking_payments
+    WHERE tenant_id = ${tenantId}::uuid AND booking_id = ANY(${bookingIds}::uuid[])
+    GROUP BY booking_id`;
+  for (const r of rows) {
+    const deposits = Number(r.deposits), payments = Number(r.payments), refunds = Number(r.refunds);
+    out.set(r.booking_id, { deposits, payments, refunds, net: deposits + payments - refunds });
+  }
+  return out;
 }

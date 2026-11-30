@@ -1,0 +1,5 @@
+.host { position: fixed; z-index: 60; left: 50%; transform: translateX(-50%); bottom: calc(148px + env(safe-area-inset-bottom)); width: min(560px, calc(100vw - 24px)); pointer-events: none; }
+@media (min-width: 900px) { .host { bottom: 24px; } }
+.toast.toast { background: linear-gradient(0deg, var(--lime-soft), var(--lime-soft)), var(--surface-2); pointer-events: auto; display: flex; align-items: center; gap: var(--sp-3); margin: 0; box-shadow: 0 8px 28px rgb(0 0 0 / 35%); }
+.toast > span { flex: 1; min-width: 0; }
+.close { background: none; border: 0; color: inherit; font-size: 1.25rem; line-height: 1; cursor: pointer; min-width: 32px; min-height: 32px; }

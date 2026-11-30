@@ -1,0 +1,5 @@
+.wrap { display: flex; flex-direction: column; gap: var(--sp-2); min-width: 0; }
+.btn { white-space: normal; text-align: center; }
+.msg { margin: 0; }
+.methods { border: 0; padding: 0; margin: var(--sp-4) 0 var(--sp-2); min-width: 0; }
+.methods legend { margin-bottom: var(--sp-2); }

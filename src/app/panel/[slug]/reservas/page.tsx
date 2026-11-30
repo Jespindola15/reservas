@@ -1,15 +1,20 @@
+import { randomUUID } from "node:crypto";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { FilterBar } from "@/components/FilterBar";
+import { SettleBalance } from "@/components/payments/SettleBalance";
+import { BookingStates } from "@/components/status/BookingStates";
 import ui from "@/components/ui.module.css";
 import { requireTenantPage } from "@/lib/auth/page";
 import { isAppError } from "@/lib/errors";
-import { listBookings, type BookingFilters } from "@/modules/booking/admin-queries";
+import { FINANCE_FILTER_LABEL, listBookings, type BookingFilters } from "@/modules/booking/admin-queries";
+import { canSettle } from "@/modules/booking/states";
 import { formatMoney } from "@/modules/booking/pricing";
 import { formatLocalDateTime, formatLocalTime } from "@/modules/booking/time";
 import { listCourtsAdmin } from "@/modules/courts/service";
 import { hasPermission } from "@/modules/access/authorize";
+import { settleBalanceAction } from "../actions";
 import { STATUS_LABEL } from "../labels";
 
 export const metadata: Metadata = { title: "Reservas" };
@@ -26,8 +31,11 @@ export default async function BookingsPage({ params, searchParams }: { params: P
     from: sp.from || undefined,
     to: sp.to || undefined,
     q: sp.q || undefined,
+    finance: (sp.finanzas || undefined) as BookingFilters["finance"],
+    when: (sp.cuando || undefined) as BookingFilters["when"],
     page: sp.page ? Number(sp.page) : 1,
   };
+  const canPay = hasPermission(access.role, "payment.record");
   let result;
   let invalid = false;
   try {
@@ -38,6 +46,11 @@ export default async function BookingsPage({ params, searchParams }: { params: P
     result = await listBookings(ctx, tenant.timezone, {});
   }
   const courts = await listCourtsAdmin(ctx);
+  const quick = (o: Record<string, string | undefined>) => {
+    const merged: Record<string, string | undefined> = { ...sp, page: undefined, ...o };
+    const q = new URLSearchParams(Object.entries(merged).filter((e): e is [string, string] => Boolean(e[1])));
+    return `?${q.toString()}`;
+  };
   const pageHref = (p: number) => {
     const q = new URLSearchParams(Object.entries({ ...sp, page: String(p) }).filter(([, v]) => v) as [string, string][]);
     return `?${q.toString()}`;
@@ -49,6 +62,7 @@ export default async function BookingsPage({ params, searchParams }: { params: P
         <div>
           <p className={ui.eyebrow}>Gestión</p>
           <h1>Reservas</h1>
+          <p className={ui.muted}>Buscá y revisá reservas pasadas y futuras. Para ver horarios libres, usá el Calendario.</p>
         </div>
         <div className={ui.row}>
           {hasPermission(access.role, "data.export") ? (
@@ -65,13 +79,28 @@ export default async function BookingsPage({ params, searchParams }: { params: P
         </div>
       </header>
 
+      <nav className={ui.chips} aria-label="Atajos" style={{ marginBottom: "var(--sp-3)" }}>
+        <Link className={ui.chip} aria-current={!sp.cuando && !sp.finanzas ? "page" : undefined} href={quick({ cuando: undefined, finanzas: undefined })}>Todas</Link>
+        <Link className={ui.chip} aria-current={sp.cuando === "proximas" && !sp.finanzas ? "page" : undefined} href={quick({ cuando: "proximas", finanzas: undefined })}>Próximas</Link>
+        <Link className={ui.chip} aria-current={sp.cuando === "anteriores" && !sp.finanzas ? "page" : undefined} href={quick({ cuando: "anteriores", finanzas: undefined })}>Anteriores</Link>
+        <Link className={ui.chip} aria-current={sp.finanzas === "con-saldo" ? "page" : undefined} href={quick({ finanzas: "con-saldo" })}>Con saldo pendiente</Link>
+      </nav>
+
       <FilterBar label="Buscar reservas" search={{ name: "q", placeholder: "Nombre, teléfono o código", defaultValue: sp.q }}
-        active={Boolean(sp.status || sp.court || sp.from || sp.to)} clearHref={`/panel/${slug}/reservas`}>
+        active={Boolean(sp.status || sp.court || sp.from || sp.to || sp.finanzas)} clearHref={`/panel/${slug}/reservas`}>
+        {sp.cuando ? <input type="hidden" name="cuando" value={sp.cuando} /> : null}
         <label className={ui.field}>
           <span className={ui.label}>Estado</span>
           <select className={ui.select} name="status" defaultValue={sp.status ?? ""}>
             <option value="">Todos</option>
             {Object.entries(STATUS_LABEL).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
+          </select>
+        </label>
+        <label className={ui.field}>
+          <span className={ui.label}>Pago</span>
+          <select className={ui.select} name="finanzas" defaultValue={sp.finanzas ?? ""}>
+            <option value="">Todos</option>
+            {Object.entries(FINANCE_FILTER_LABEL).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
           </select>
         </label>
         <label className={ui.field}>
@@ -99,27 +128,39 @@ export default async function BookingsPage({ params, searchParams }: { params: P
           <span className={ui.muted}>Página {result.page} de {result.pages}</span>
         </div>
         {result.rows.length === 0 ? (
-          <p className={ui.empty}>No hay reservas con esos filtros.</p>
+          <div className={ui.empty}><span>{sp.finanzas === "con-saldo" ? "No hay reservas con saldo pendiente. Todo registrado." : "No hay reservas con esos filtros."}</span>{sp.q || sp.status || sp.court || sp.from || sp.to || sp.finanzas || sp.cuando ? <Link className={`${ui.button} ${ui.buttonSecondary} ${ui.buttonSmall}`} href={`/panel/${slug}/reservas`}>Ver todas</Link> : null}</div>
         ) : (
           <div className={ui.tableWrap}>
             <table className={`${ui.table} ${ui.tableResponsive}`}>
-              <thead><tr><th>Turno</th><th>Cancha</th><th>Cliente</th><th>Importe</th><th>Estado</th></tr></thead>
+              <thead><tr><th>Turno</th><th>Cliente</th><th style={{ textAlign: "right" }}>Precio</th><th style={{ textAlign: "right" }}>Seña</th><th style={{ textAlign: "right" }}>Pagos adic.</th><th style={{ textAlign: "right" }}>Saldo</th><th>Estado</th><th><span className="sr-only">Acciones</span></th></tr></thead>
               <tbody>
-                {result.rows.map((b) => (
-                  <tr key={b.id}>
-                    <td>
-                      <Link href={`/panel/${slug}/reservas/${b.id}`}>{formatLocalDateTime(b.startsAt, tenant.timezone)}</Link>
-                      <div className={ui.faint}>hasta {formatLocalTime(b.endsAt, tenant.timezone)} · {b.code}</div>
-                    </td>
-                    <td data-label="Cancha">{b.court.name}</td>
-                    <td data-label="Cliente"><Link href={`/panel/${slug}/reservas/${b.id}`} className={ui.linkPlain}>{b.customerName}</Link><div className={ui.faint}>{b.customerPhone}</div></td>
-                    <td data-label="Importe">{formatMoney(b.priceAmount, b.currency)}</td>
-                    <td data-label="Estado">
-                      <span className={`${ui.badge} ${ui[`badge${b.status}`] ?? ""}`}>{STATUS_LABEL[b.status]}</span>
-                      {b.status === "PENDING" && b.expiresAt ? <div className={ui.faint}>vence {formatLocalTime(b.expiresAt, tenant.timezone)}</div> : null}
-                    </td>
-                  </tr>
-                ))}
+                {result.rows.map((b) => {
+                  const m = (c: number | null) => formatMoney(c, b.currency);
+                  return (
+                    <tr key={b.id}>
+                      <td>
+                        <Link href={`/panel/${slug}/reservas/${b.id}`}>{formatLocalDateTime(b.startsAt, tenant.timezone)}</Link>
+                        <div className={ui.faint}>hasta {formatLocalTime(b.endsAt, tenant.timezone)} · {b.court.name} · {b.code}</div>
+                      </td>
+                      <td data-label="Cliente"><Link href={`/panel/${slug}/reservas/${b.id}`} className={ui.linkPlain}>{b.customerName}</Link><div className={ui.faint}>{b.customerPhone}</div></td>
+                      <td data-label="Precio" className={ui.num} style={{ textAlign: "right" }}>{m(b.priceAmount)}</td>
+                      <td data-label="Seña" className={ui.num} style={{ textAlign: "right" }}>{b.money.deposit ? m(b.money.deposit) : "—"}</td>
+                      <td data-label="Pagos adic." className={ui.num} style={{ textAlign: "right" }}>{b.money.extra ? m(b.money.extra) : "—"}</td>
+                      <td data-label="Saldo" className={ui.num} style={{ textAlign: "right" }}>
+                        {b.money.due === null ? "—" : !b.money.enforceable ? <span className={ui.faint}>No exigible</span> : b.money.due === 0 ? "$ 0" : <strong>{m(b.money.due)}</strong>}
+                      </td>
+                      <td data-label="Estado">
+                        <BookingStates state={b.state} paymentStatus={b.paymentStatus} money={b.money} currency={b.currency} compact />
+                        {b.state === "PENDING" && b.expiresAt ? <div className={ui.faint}>vence {formatLocalTime(b.expiresAt, tenant.timezone)}</div> : null}
+                      </td>
+                      <td data-label="Acción">
+                        {canPay && canSettle(b.money) ? (
+                          <SettleBalance action={settleBalanceAction.bind(null, slug, b.id)} due={b.money.due!} currency={b.currency} customerName={b.customerName} idempotencyKey={randomUUID()} compact />
+                        ) : null}
+                      </td>
+                    </tr>
+                  );
+                })}
               </tbody>
             </table>
           </div>

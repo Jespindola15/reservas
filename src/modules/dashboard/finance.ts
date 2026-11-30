@@ -36,8 +36,12 @@ export async function getFinance(
   period: { from?: string; to?: string; page?: string | number },
   now: Date = new Date(),
   currency?: string,
+  filters: { courtId?: string; sport?: string } = {},
 ) {
   const { from, to, start, end } = resolveFinancePeriod(tz, period, now);
+  const courtId = filters.courtId && /^[0-9a-f-]{36}$/i.test(filters.courtId) ? filters.courtId : null;
+  const sport = filters.sport && /^[A-Z_0-9]{3,20}$/.test(filters.sport) ? filters.sport : null;
+  const bookingWhere = { ...(courtId ? { courtId } : {}), ...(sport ? { court: { sport: sport as never } } : {}) };
   const requested = Math.floor(Number(period.page ?? 1));
   return withTenant(ctx, async (tx) => {
     const tenantCurrency = currency ?? (await tx.tenant.findUniqueOrThrow({ where: { id: ctx.tenantId }, select: { currency: true } })).currency;
@@ -47,7 +51,10 @@ export async function getFinance(
       SELECT b.currency, p.kind::text AS kind, p.method::text AS method, sum(p.amount)::bigint AS amount, count(*)::bigint AS n
       FROM booking_payments p
       JOIN bookings b ON b.tenant_id = p.tenant_id AND b.id = p.booking_id
+      JOIN courts c ON c.tenant_id = b.tenant_id AND c.id = b.court_id
       WHERE p.tenant_id = ${ctx.tenantId}::uuid AND p.paid_at >= ${start} AND p.paid_at < ${end}
+        AND (${courtId}::uuid IS NULL OR b.court_id = ${courtId}::uuid)
+        AND (${sport}::text IS NULL OR c.sport::text = ${sport}::text)
       GROUP BY b.currency, p.kind, p.method`;
 
     const byCurrency = new Map<string, CurrencyTotals>();
@@ -69,15 +76,15 @@ export async function getFinance(
     const pages = Math.max(1, Math.ceil(totalRows / FINANCE_PAGE_SIZE));
     const page = Number.isFinite(requested) ? Math.min(Math.max(1, requested), pages) : 1;
     const payments = await tx.bookingPayment.findMany({
-      where: { tenantId: ctx.tenantId, paidAt: { gte: start, lt: end } },
+      where: { tenantId: ctx.tenantId, paidAt: { gte: start, lt: end }, ...(courtId || sport ? { booking: bookingWhere } : {}) },
       orderBy: [{ paidAt: "desc" }, { id: "desc" }],
       skip: (page - 1) * FINANCE_PAGE_SIZE,
       take: FINANCE_PAGE_SIZE,
-      select: { id: true, kind: true, method: true, amount: true, paidAt: true, note: true, booking: { select: { id: true, code: true, customerName: true, currency: true } } },
+      select: { id: true, kind: true, method: true, amount: true, paidAt: true, note: true, booking: { select: { id: true, code: true, customerName: true, currency: true, startsAt: true, court: { select: { name: true } } } } },
     });
 
     const pending = await tx.booking.aggregate({
-      where: { tenantId: ctx.tenantId, status: "PENDING", paymentStatus: "TRANSFER_REPORTED", currency: tenantCurrency },
+      where: { tenantId: ctx.tenantId, status: "PENDING", paymentStatus: "TRANSFER_REPORTED", currency: tenantCurrency, ...bookingWhere },
       _sum: { amountDue: true },
       _count: { _all: true },
     });

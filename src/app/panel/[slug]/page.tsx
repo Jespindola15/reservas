@@ -1,34 +1,54 @@
+import { randomUUID } from "node:crypto";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
+import { SettleBalance } from "@/components/payments/SettleBalance";
 import { Icon } from "@/components/shell/icons";
+import { BookingStates } from "@/components/status/BookingStates";
 import { StatusBadge } from "@/components/status/StatusBadge";
 import ui from "@/components/ui.module.css";
 import { requireTenantPage } from "@/lib/auth/page";
 import { countryForTenant, whatsappLink } from "@/lib/contact/whatsapp";
-import { formatLocalDateTime, formatLocalTime, localMidnight } from "@/modules/booking/time";
+import { formatMoney } from "@/modules/booking/pricing";
+import { canSettle } from "@/modules/booking/states";
+import { formatLocalDateTime, formatLocalTime, localMidnight, minutesToHHMM } from "@/modules/booking/time";
+import { getActivity, listFinishedWithBalance } from "@/modules/dashboard/activity";
 import { getDashboard } from "@/modules/dashboard/queries";
 import { hasPermission } from "@/modules/access/authorize";
 import { panelBadges } from "@/modules/inbox/service";
 import { getOnboarding } from "@/modules/tenant/onboarding";
+import { settleBalanceAction } from "./actions";
 import { actionLabel } from "./labels";
 import styles from "./dashboard.module.css";
 
-export const metadata: Metadata = { title: "Hoy" };
+export const metadata: Metadata = { title: "Inicio" };
 
+/**
+ * Inicio: qué está pasando HOY en el complejo, en una pantalla.
+ *  - Operación (todo el equipo): turnos del día, en curso, finalizados, pendientes y transferencias.
+ *  - Plata del día (dueño y administrador): proyectado, finalizado, abonado y saldo, según la fecha
+ *    del turno. "Finalizado" sale del reloj; nunca se asume que algo se cobró.
+ *  - Recordatorio discreto de turnos terminados con saldo sin registrar (últimos 30 días).
+ */
 export default async function DashboardPage({ params }: { params: Promise<{ slug: string }> }) {
   const { slug } = await params;
   const access = await requireTenantPage(slug, "booking.read");
   if (!access) notFound();
-  const { tenant, user } = access;
+  const { tenant, user, role } = access;
   const tz = tenant.timezone;
-  const [d, badges] = await Promise.all([getDashboard(access.ctx, tz), panelBadges(access.ctx)]);
+  const now = new Date();
+  const canMoney = hasPermission(role, "stats.read");
+  const canPay = hasPermission(role, "payment.record");
+  const [d, badges] = await Promise.all([getDashboard(access.ctx, tz, now), panelBadges(access.ctx)]);
+  const [activity, owed, onboarding] = await Promise.all([
+    canMoney ? getActivity(access.ctx, tz, { from: d.today, to: d.today }, {}, now) : null,
+    canPay ? listFinishedWithBalance(access.ctx, tz, { sinceDays: 30 }, {}, now, 5) : null,
+    hasPermission(role, "tenant.settings") ? getOnboarding(access.ctx) : null,
+  ]);
   const label = localMidnight(d.today, tz)!.setLocale("es-AR").toFormat("cccc d 'de' LLLL");
   const base = `/panel/${slug}`;
-  const onboarding = hasPermission(access.role, "tenant.settings") ? await getOnboarding(access.ctx) : null;
-  const open = d.occupancy.filter((o) => o.pct !== null);
-  const avgOcc = open.length ? Math.round(open.reduce((a, o) => a + (o.pct ?? 0), 0) / open.length) : null;
-  const now = new Date();
+  const money = (c: number) => formatMoney(c, tenant.currency);
+  const t = activity?.totals;
 
   return (
     <>
@@ -39,7 +59,7 @@ export default async function DashboardPage({ params }: { params: Promise<{ slug
         </div>
         <div className={ui.row}>
           <Link href={`${base}/calendario?nueva=1`} className={ui.button}><Icon name="plus" />Nueva reserva</Link>
-          <Link href={`${base}/horarios`} className={`${ui.button} ${ui.buttonSecondary}`}><Icon name="clock" />Bloquear horario</Link>
+          <Link href={`${base}/calendario`} className={`${ui.button} ${ui.buttonSecondary}`}><Icon name="calendar" />Calendario</Link>
         </div>
       </header>
 
@@ -47,21 +67,28 @@ export default async function DashboardPage({ params }: { params: Promise<{ slug
         {badges.transfers > 0 ? (
           <Link href={`${base}/transferencias`} className={`${ui.alert} ${ui.alertWarn} ${styles.callout}`}>
             <Icon name="transfer" size={20} />
-            <span><strong>{badges.transfers} transferencia{badges.transfers === 1 ? "" : "s"} por verificar.</strong> Revisá tu cuenta bancaria y confirmá o rechazá antes de que venza el plazo.</span>
+            <span><strong>{badges.transfers} transferencia{badges.transfers === 1 ? "" : "s"} por verificar.</strong> Revisá tu cuenta y confirmá o rechazá antes de que venza el plazo.</span>
             <Icon name="chevron" />
           </Link>
         ) : null}
         {badges.incidents > 0 ? (
           <Link href={`${base}/transferencias?estado=incidencias`} className={`${ui.alert} ${ui.alertError} ${styles.callout}`}>
             <Icon name="alert" size={20} />
-            <span><strong>{badges.incidents} incidencia{badges.incidents === 1 ? "" : "s"} de pago sin resolver.</strong> Pagos tardíos, de más, de menos o de reservas rechazadas: registrá cómo se resolvió cada una.</span>
+            <span><strong>{badges.incidents} incidencia{badges.incidents === 1 ? "" : "s"} de pago sin resolver.</strong> Registrá cómo se resolvió cada una.</span>
             <Icon name="chevron" />
           </Link>
         ) : null}
         {d.totals.pendingUpcoming > 0 ? (
           <Link href={`${base}/reservas?status=PENDING`} className={`${ui.alert} ${ui.alertInfo} ${styles.callout}`}>
             <Icon name="tasks" size={20} />
-            <span><strong>{d.totals.pendingUpcoming} solicitud{d.totals.pendingUpcoming === 1 ? "" : "es"} pendiente{d.totals.pendingUpcoming === 1 ? "" : "s"}.</strong> Si no las aprobás a tiempo, vencen solas y el turno se libera.</span>
+            <span><strong>{d.totals.pendingUpcoming} solicitud{d.totals.pendingUpcoming === 1 ? "" : "es"} pendiente{d.totals.pendingUpcoming === 1 ? "" : "s"} de confirmación.</strong> Si no las aprobás a tiempo, vencen solas.</span>
+            <Icon name="chevron" />
+          </Link>
+        ) : null}
+        {owed && owed.count > 0 ? (
+          <Link href={`${base}/reservas?finanzas=con-saldo&cuando=anteriores`} className={`${ui.alert} ${styles.callout} ${styles.owed}`}>
+            <Icon name="wallet" size={20} />
+            <span><strong>{owed.count} turno{owed.count === 1 ? "" : "s"} terminado{owed.count === 1 ? "" : "s"} con saldo sin registrar ({money(owed.amount)}).</strong> Si ya lo cobraste en el complejo, registralo para que tus números den bien.</span>
             <Icon name="chevron" />
           </Link>
         ) : null}
@@ -73,28 +100,45 @@ export default async function DashboardPage({ params }: { params: Promise<{ slug
           </Link>
         ) : null}
 
-        <section className={ui.stats} aria-label="Indicadores de hoy">
+        <section className={styles.tiles3} aria-label="Turnos de hoy">
           <Link href={`${base}/calendario`} className={ui.statTile}>
-            <span className={ui.statLabel}>Turnos hoy</span>
+            <span className={ui.statLabel}>Turnos de hoy</span>
             <span className={ui.statValue}>{d.totals.today}</span>
-            <span className={ui.statHint}>{d.totals.confirmedToday} confirmados · {d.totals.pendingToday} pendientes</span>
+            <span className={ui.statHint}>{d.totals.inProgressToday} en curso · {d.totals.finishedToday} finalizados · {d.totals.pendingToday} pendientes</span>
           </Link>
           <Link href={`${base}/transferencias`} className={`${ui.statTile} ${badges.transfers ? ui.statTileAlert : ""}`}>
-            <span className={ui.statLabel}>Por verificar</span>
+            <span className={ui.statLabel}>Transferencias por verificar</span>
             <span className={ui.statValue}>{badges.transfers}</span>
-            <span className={ui.statHint}>Transferencias informadas</span>
+            <span className={ui.statHint}>Informadas por jugadores</span>
           </Link>
           <Link href={`${base}/reservas?status=PENDING`} className={ui.statTile}>
-            <span className={ui.statLabel}>Pendientes</span>
+            <span className={ui.statLabel}>Pendientes de confirmación</span>
             <span className={ui.statValue}>{d.totals.pendingUpcoming}</span>
             <span className={ui.statHint}>{d.totals.expired7d} vencidas en 7 días</span>
           </Link>
-          <Link href={`${base}/estadisticas`} className={ui.statTile}>
-            <span className={ui.statLabel}>Ocupación hoy</span>
-            <span className={ui.statValue}>{avgOcc === null ? "—" : `${avgOcc}%`}</span>
-            <span className={ui.statHint}>Promedio de canchas abiertas</span>
-          </Link>
         </section>
+
+        {t ? (
+          <section aria-labelledby="plata" className={ui.card}>
+            <div className={ui.cardHeader}>
+              <h2 id="plata">Plata de hoy</h2>
+              <Link href={`${base}/finanzas?periodo=hoy`} className={`${ui.button} ${ui.buttonGhost} ${ui.buttonSmall}`}>Ver en Finanzas<Icon name="chevron" size={16} /></Link>
+            </div>
+            <div className={styles.moneyGrid}>
+              <div><span className={ui.statLabel}>Facturación proyectada</span><strong className={styles.moneyValue}>{money(t.projected)}</strong><span className={ui.statHint}>{t.billable} turno{t.billable === 1 ? "" : "s"} confirmado{t.billable === 1 ? "" : "s"}{t.withoutPrice ? ` · ${t.withoutPrice} sin precio` : ""}</span></div>
+              <div><span className={ui.statLabel}>Turnos finalizados</span><strong className={styles.moneyValue}>{money(t.finishedValue)}</strong><span className={ui.statHint}>{t.finished} de {t.billable} terminados</span></div>
+              <div><span className={ui.statLabel}>Abonado</span><strong className={styles.moneyValue}>{money(t.paid)}</strong><span className={ui.statHint}>Señas y pagos registrados de estos turnos</span></div>
+              <div><span className={ui.statLabel}>Saldo pendiente</span><strong className={`${styles.moneyValue} ${t.due ? styles.dueValue : ""}`}>{money(t.due)}</strong><span className={ui.statHint}>{t.finishedDue ? `${money(t.finishedDue)} de turnos ya terminados` : "Nada vencido sin registrar"}</span></div>
+            </div>
+            {t.noShow || t.closed ? (
+              <p className={ui.faint} style={{ marginTop: "var(--sp-3)" }}>
+                {t.noShow ? `${t.noShow} inasistencia${t.noShow === 1 ? "" : "s"} (cobrado ${money(t.noShowPaid)}; el resto no se cuenta como deuda)` : ""}
+                {t.noShow && t.closed ? " · " : ""}
+                {t.closed ? `${t.closed} cancelada${t.closed === 1 ? "" : "s"} o vencida${t.closed === 1 ? "" : "s"}${t.closedPaid ? ` (cobrado ${money(t.closedPaid)})` : ""}` : ""}
+              </p>
+            ) : null}
+          </section>
+        ) : null}
 
         <div className={ui.split}>
           <section aria-labelledby="agenda">
@@ -103,14 +147,13 @@ export default async function DashboardPage({ params }: { params: Promise<{ slug
               <Link href={`${base}/calendario`} className={`${ui.button} ${ui.buttonGhost} ${ui.buttonSmall}`}>Ver calendario<Icon name="chevron" size={16} /></Link>
             </div>
             {d.agenda.length === 0 ? (
-              <div className={ui.empty}><Icon name="calendar" size={28} /><span>No hay turnos para hoy.</span></div>
+              <div className={ui.empty}><Icon name="calendar" size={28} /><span>No hay turnos para hoy.</span><Link className={`${ui.button} ${ui.buttonSmall}`} href={`${base}/calendario?nueva=1`}>Cargar una reserva</Link></div>
             ) : (
               <ul className={ui.list}>
                 {d.agenda.map((b) => {
                   const wa = whatsappLink(b.customerPhone, `Hola ${b.customerName.split(" ")[0]}, te escribimos de ${tenant.name} por tu turno de hoy a las ${formatLocalTime(b.startsAt, tz)}.`, countryForTenant(tenant));
-                  const past = b.endsAt < now;
                   return (
-                    <li key={b.id} className={`${ui.listRow} ${past ? styles.past : ""}`}>
+                    <li key={b.id} className={`${styles.agendaRow} ${b.state === "FINISHED" && !canSettle(b.money) ? styles.past : ""}`}>
                       <Link href={`${base}/reservas/${b.id}`} className={styles.agendaLink}>
                         <span className={styles.time}>{formatLocalTime(b.startsAt, tz)}<small>{formatLocalTime(b.endsAt, tz)}</small></span>
                         <span className={ui.listMain}>
@@ -118,8 +161,15 @@ export default async function DashboardPage({ params }: { params: Promise<{ slug
                           <span className={ui.faint}>{b.court.name} · {b.code}</span>
                         </span>
                       </Link>
-                      <StatusBadge status={b.status} paymentStatus={b.paymentStatus} />
-                      {wa ? <a className={ui.iconButton} href={wa} target="_blank" rel="noopener noreferrer" aria-label={`WhatsApp a ${b.customerName}`}><Icon name="chat" /></a> : null}
+                      <div className={styles.agendaSide}>
+                        <BookingStates state={b.state} paymentStatus={b.paymentStatus} money={b.money} currency={b.currency} compact />
+                        <div className={styles.agendaActions}>
+                          {canPay && canSettle(b.money) ? (
+                            <SettleBalance action={settleBalanceAction.bind(null, slug, b.id)} due={b.money.due!} currency={b.currency} customerName={b.customerName} idempotencyKey={randomUUID()} compact />
+                          ) : null}
+                          {wa ? <a className={ui.iconButton} href={wa} target="_blank" rel="noopener noreferrer" aria-label={`WhatsApp a ${b.customerName}`}><Icon name="chat" /></a> : null}
+                        </div>
+                      </div>
                     </li>
                   );
                 })}
@@ -128,13 +178,13 @@ export default async function DashboardPage({ params }: { params: Promise<{ slug
 
             <div className={ui.cardHeader} style={{ marginTop: "var(--sp-8)" }}>
               <h2 id="proximos">Próximos días</h2>
-              <Link href={`${base}/reservas`} className={`${ui.button} ${ui.buttonGhost} ${ui.buttonSmall}`}>Todas las reservas<Icon name="chevron" size={16} /></Link>
+              <Link href={`${base}/reservas?cuando=proximas`} className={`${ui.button} ${ui.buttonGhost} ${ui.buttonSmall}`}>Todas las próximas<Icon name="chevron" size={16} /></Link>
             </div>
             {d.upcoming.length === 0 ? (
               <div className={ui.empty}><span>No hay reservas en los próximos días.</span></div>
             ) : (
               <ul className={ui.list} aria-labelledby="proximos">
-                {d.upcoming.map((b) => (
+                {d.upcoming.slice(0, 6).map((b) => (
                   <li key={b.id}>
                     <Link href={`${base}/reservas/${b.id}`} className={ui.listRow}>
                       <span className={ui.listMain}>
@@ -150,32 +200,49 @@ export default async function DashboardPage({ params }: { params: Promise<{ slug
           </section>
 
           <aside className={ui.stack}>
-            <section className={ui.card} aria-labelledby="ocupacion">
-              <div className={ui.cardHeader}><h2 id="ocupacion">Ocupación por cancha</h2></div>
+            <section className={ui.card} aria-labelledby="canchas">
+              <div className={ui.cardHeader}><h2 id="canchas">Canchas ahora</h2></div>
               {d.occupancy.length === 0 ? <p className={ui.muted}>No hay canchas activas.</p> : (
                 <ul className={styles.occList}>
                   {d.occupancy.map((o) => (
                     <li key={o.id}>
-                      <div className={ui.spread}><span>{o.name}</span><span className={ui.faint}>{o.pct === null ? "Cerrada" : `${o.pct}% · ${Math.round((o.bookedMinutes / 60) * 10) / 10} de ${Math.round((o.openMinutes / 60) * 10) / 10} h`}</span></div>
-                      <div className={styles.bar} role="meter" aria-valuemin={0} aria-valuemax={100} aria-valuenow={o.pct ?? 0} aria-label={`Ocupación ${o.name}`}><span style={{ width: `${o.pct ?? 0}%` }} /></div>
+                      <div className={ui.spread}>
+                        <strong>{o.name}</strong>
+                        <span className={o.now.current ? styles.busyNow : o.now.openNow ? styles.freeNow : ui.faint}>
+                          {o.now.current ? "En uso" : o.now.openNow ? "Libre" : "Cerrada"}
+                        </span>
+                      </div>
+                      <span className={ui.faint}>
+                        {o.now.current
+                          ? `${o.now.current.customerName} hasta las ${formatLocalTime(o.now.current.endsAt, tz)}`
+                          : o.now.next
+                            ? `Próximo turno a las ${formatLocalTime(o.now.next.startsAt, tz)}`
+                            : o.now.opensLaterMinute !== null
+                              ? `Abre a las ${minutesToHHMM(o.now.opensLaterMinute % 1440)}`
+                              : o.now.openNow ? "Sin más turnos hoy" : "Sin horario por hoy"}
+                      </span>
+                      <div className={styles.bar} role="meter" aria-valuemin={0} aria-valuemax={100} aria-valuenow={o.pct ?? 0} aria-label={`Ocupación de hoy en ${o.name}: ${o.pct ?? 0}%`}><span style={{ width: `${o.pct ?? 0}%` }} /></div>
+                      <span className={ui.faint}>{o.pct === null ? "Cerrada hoy" : `Ocupación de hoy ${o.pct}%`}</span>
                     </li>
                   ))}
                 </ul>
               )}
             </section>
-            <section className={ui.card} aria-labelledby="actividad">
-              <div className={ui.cardHeader}><h2 id="actividad">Actividad reciente</h2></div>
-              {d.activity.length === 0 ? <p className={ui.muted}>Sin actividad todavía.</p> : (
-                <ul className={styles.activity}>
-                  {d.activity.map((a) => (
-                    <li key={a.id}>
-                      <Link href={`${base}/reservas/${a.entityId}`}>{actionLabel(a.action)}</Link>
-                      <span className={ui.faint}>{a.actorType === "PUBLIC" ? "Jugador" : a.actorType === "SYSTEM" ? "Sistema" : "Equipo"} · {formatLocalDateTime(a.createdAt, tz)}</span>
-                    </li>
-                  ))}
-                </ul>
-              )}
-            </section>
+            {canMoney ? (
+              <details className={`${ui.card} ${ui.details}`}>
+                <summary>Actividad reciente del equipo</summary>
+                {d.activity.length === 0 ? <p className={ui.muted}>Sin actividad todavía.</p> : (
+                  <ul className={styles.activity}>
+                    {d.activity.map((a) => (
+                      <li key={a.id}>
+                        <Link href={`${base}/reservas/${a.entityId}`}>{actionLabel(a.action)}</Link>
+                        <span className={ui.faint}>{a.actorType === "PUBLIC" ? "Jugador" : a.actorType === "SYSTEM" ? "Sistema" : "Equipo"} · {formatLocalDateTime(a.createdAt, tz)}</span>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </details>
+            ) : null}
           </aside>
         </div>
         <p className={ui.faint}>TURNUP no cobra ni recibe dinero: las señas por transferencia van directo a tu cuenta y vos las verificás.</p>

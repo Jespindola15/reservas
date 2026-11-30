@@ -242,3 +242,9 @@ a.statTile:hover { border-color: var(--border-strong); background: var(--surface
 .filterPanel { display: grid; gap: var(--sp-3); grid-template-columns: repeat(auto-fit, minmax(min(100%, 170px), 1fr)); margin-top: var(--sp-2); padding: var(--sp-3); border: 1px solid var(--border); border-radius: var(--radius-lg); background: var(--surface); width: min(560px, calc(100vw - 2 * var(--sp-4))); }
 @media (max-width: 640px) { .filterMore { flex: 1 1 100%; order: 3; } .filterMore > summary { width: 100%; } .filterPanel { width: 100%; } }
 @media (min-width: 900px) { .filterMore[open] .filterPanel { position: absolute; z-index: 20; right: 0; box-shadow: 0 16px 40px rgb(0 0 0 / 50%); } }
+
+/* ---------------------------------------------------------------- Estado financiero (V2 etapa C) */
+.badges { display: inline-flex; gap: 6px; flex-wrap: wrap; align-items: center; }
+.moneyBadge { display: inline-flex; align-items: center; gap: 4px; padding: 2px 8px; border-radius: 999px; border: 1px solid var(--border-strong); font-size: var(--fs-xs); font-weight: 650; color: var(--text-muted); white-space: nowrap; font-variant-numeric: tabular-nums; }
+.moneyPaid { border-color: rgb(160 248 2 / 45%); color: var(--lime); }
+.moneyDue { border-color: rgb(247 189 74 / 50%); color: var(--warning); }

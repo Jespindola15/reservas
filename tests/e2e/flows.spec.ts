@@ -432,8 +432,11 @@ test("dueño: turno fijo semanal con revisión de fechas y pago registrado a man
   await expect(page.getByRole("heading", { name: "Pagos y señas" })).toBeVisible();
   await expect(page.getByText("Se repite cada semana")).toBeVisible();
   await expect(page.getByRole("link", { name: "WhatsApp" })).toHaveAttribute("href", /^https:\/\/wa\.me\/5491144445555\?text=/);
+  // V2-C: con saldo exigible, el detalle prioriza "Marcar como totalmente pagado" y el pago
+  // parcial queda en un desplegable (cambio intencional, ver docs/V2_ETAPA_C.md).
+  await page.getByText("Registrar otro pago (seña, pago parcial o devolución)").click();
   await page.getByLabel("Importe ($)").fill("5000");
-  await page.getByRole("button", { name: "Registrar" }).click();
+  await page.getByRole("button", { name: "Registrar", exact: true }).click();
   await expect(page.getByText("Pago registrado.")).toBeVisible();
   await page.reload();
   await expect(page.getByText("Seña · Efectivo")).toBeVisible();
@@ -812,11 +815,76 @@ test("responsive: el detalle de reserva y Finanzas no tienen scroll horizontal e
       const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
       expect(overflow, `${url} a ${width}px`).toBeLessThanOrEqual(0);
       if (url === detail) {
-        for (const name of ["Registrar", "Guardar"]) {
-          const box = await page.getByRole("button", { name, exact: true }).first().boundingBox();
+        // V2-C: el pago parcial vive en un desplegable; se abre y se verifica junto al cobro total.
+        await page.getByText("Registrar otro pago (seña, pago parcial o devolución)").click();
+        for (const name of [/^Marcar como totalmente pagado/, "Registrar", "Guardar"]) {
+          const box = await page.getByRole("button", typeof name === "string" ? { name, exact: true } : { name }).first().boundingBox();
           expect(box && box.x >= 0 && box.x + box.width <= width, `${name} visible a ${width}px`).toBe(true);
         }
       }
     }
   }
+});
+
+// Una sola sesión por prueba: el límite por cuenta (10 ingresos / 15 min) ya lo consumen las demás pruebas de padel-centro.
+test("V2-C: marcar como totalmente pagado registra solo el saldo; navegación celular/escritorio; Configuración y estados vacíos", async ({ page, request }) => {
+  const { res, json } = await apiBook(request, "futbol-norte", 1, 5);
+  expect(res.status()).toBe(201);
+  await login(page, "duenio@futbol-norte.example.com", OWNER_PW);
+  await page.waitForURL("**/panel/futbol-norte");
+  await page.goto(`/panel/futbol-norte/reservas?q=${json.code}`);
+  await page.getByRole("table").getByRole("link").first().click();
+  await expect(page.getByRole("heading", { name: "Pagos y señas" })).toBeVisible();
+  // Pendiente: todavía no se puede cobrar el saldo total
+  await expect(page.getByRole("button", { name: /^Marcar como totalmente pagado/ })).toHaveCount(0);
+  await page.getByRole("button", { name: "Confirmar" }).click();
+  await expect(page.getByText("Reserva confirmada.")).toBeVisible();
+
+  const settle = page.getByRole("region", { name: "Pagos y señas" }).getByRole("button", { name: /^Marcar como totalmente pagado: registrar \$/ });
+  await expect(settle).toBeVisible();
+  const label = (await settle.getAttribute("aria-label"))!;
+  const amount = label.match(/registrar (\$\s?[\d.]+)/)![1]!;
+  await settle.click();
+  const dialog = page.getByRole("dialog", { name: /¿Registrar el saldo de/ });
+  await expect(dialog).toContainText(amount);
+  await dialog.getByRole("radio", { name: "Transferencia" }).click();
+  await expect(dialog.getByRole("radio", { name: "Transferencia" })).toHaveAttribute("aria-checked", "true");
+  await dialog.getByRole("button", { name: `Registrar ${amount}` }).click();
+  await expect(page.getByText(/Listo: se registraron .* totalmente pagada/)).toBeVisible();
+  await page.reload();
+  await expect(page.getByText("Totalmente pagada").first()).toBeVisible();
+  await expect(page.getByRole("button", { name: /^Marcar como totalmente pagado/ })).toHaveCount(0);
+  await expect(page.getByText(/Saldo total/).first()).toBeVisible();
+  // En el listado aparece como pagada y ya no figura entre las que tienen saldo
+  await page.goto(`/panel/futbol-norte/reservas?q=${json.code}&finanzas=pagada`);
+  await expect(page.getByRole("table").getByRole("link").first()).toBeVisible();
+  await page.goto(`/panel/futbol-norte/reservas?q=${json.code}&finanzas=con-saldo`);
+  await expect(page.getByText("No hay reservas con saldo pendiente. Todo registrado.")).toBeVisible();
+  await expect(page.getByRole("link", { name: "Ver todas" })).toBeVisible();
+  await page.goto("/panel/futbol-norte/reservas?q=no-existe-zzz");
+  await expect(page.getByText("No hay reservas con esos filtros.")).toBeVisible();
+
+  // Navegación en celular
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto("/panel/futbol-norte");
+  const tabs = page.getByRole("navigation", { name: "Accesos rápidos" });
+  for (const name of ["Inicio", "Calendario", "Reservas", "Pagos"]) await expect(tabs.getByRole("link", { name, exact: true })).toBeVisible();
+  await tabs.getByRole("link", { name: "Reservas", exact: true }).click();
+  await page.waitForURL("**/panel/futbol-norte/reservas");
+  await expect(tabs.getByRole("link", { name: "Reservas", exact: true })).toHaveAttribute("aria-current", "page");
+  // Navegación en escritorio
+  await page.setViewportSize({ width: 1440, height: 900 });
+  const side = page.getByRole("complementary", { name: "Navegación principal" });
+  for (const name of ["Inicio", "Calendario", "Reservas", "Transferencias", "Clientes", "Finanzas", "Estadísticas", "Configuración"]) {
+    await expect(side.getByRole("link", { name: new RegExp(`^${name}`) })).toBeVisible();
+  }
+  await side.getByRole("link", { name: /^Configuración/ }).click();
+  await expect(page.getByRole("heading", { level: 1, name: "Configuración del complejo" })).toBeVisible();
+  await page.getByRole("link", { name: /Canchas y precios/ }).click();
+  await page.waitForURL("**/panel/futbol-norte/canchas");
+  await expect(side.getByRole("link", { name: /^Configuración/ })).toHaveAttribute("aria-current", "page");
+  // Finanzas vacío: un período sin turnos muestra ambas perspectivas en cero
+  await page.goto("/panel/futbol-norte/finanzas?periodo=rango&desde=2020-01-01&hasta=2020-01-31");
+  await expect(page.getByRole("heading", { name: "Actividad según fecha del turno" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Cobros según fecha de pago" })).toBeVisible();
 });

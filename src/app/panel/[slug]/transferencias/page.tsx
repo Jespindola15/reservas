@@ -109,6 +109,14 @@ export default async function TransfersPage({ params, searchParams }: { params: 
                       </span>
                     </div>
                   </div>
+                  {b.paymentStatus === "TRANSFER_REPORTED" ? (
+                    // Lo necesario para buscar el movimiento en el banco o Mercado Pago, a la vista.
+                    <dl className={styles.verify} aria-label="Datos para verificar">
+                      <div><dt>Titular</dt><dd>{b.transferPayerName ?? `${b.customerName} (el jugador)`}</dd></div>
+                      <div><dt>N.º de operación</dt><dd>{b.transferReference ?? <span className={ui.faint}>No informado</span>}</dd></div>
+                      <div><dt>Informada</dt><dd>{b.transferReportedAt ? formatLocalDateTime(b.transferReportedAt, tz) : "—"}</dd></div>
+                    </dl>
+                  ) : null}
                   {pending && left ? <p className={left === "vencido" ? `${ui.faint} ${ui.textDanger}` : ui.faint} style={{ margin: 0 }}>{b.paymentStatus === "TRANSFER_REPORTED" ? "Tiempo para revisar" : "Tiempo para transferir"}: {left}</p> : null}
                   <details className={styles.more}>
                     <summary>Más datos · {b.code}</summary>
