@@ -580,10 +580,13 @@ model BookingPayment {
   paidAt           DateTime      @default(now()) @map("paid_at") @db.Timestamptz(3)
   recordedByUserId String?       @map("recorded_by_user_id") @db.Uuid
   createdAt        DateTime      @default(now()) @map("created_at") @db.Timestamptz(3)
+  /// Clave de la operación que registró el pago (evita duplicados por reintentos). Null en pagos históricos.
+  idempotencyKey   String?       @map("idempotency_key")
 
   tenant  Tenant  @relation(fields: [tenantId], references: [id], onDelete: Cascade)
   booking Booking @relation(fields: [tenantId, bookingId], references: [tenantId, id], onDelete: Cascade)
 
+  @@unique([tenantId, idempotencyKey])
   @@index([tenantId, paidAt])
   @@index([bookingId])
   @@map("booking_payments")

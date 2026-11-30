@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
@@ -9,7 +10,7 @@ import { isAppError } from "@/lib/errors";
 import { hasPermission } from "@/modules/access/authorize";
 import { getBookingDetail } from "@/modules/booking/admin-queries";
 import { getBookingPayments, KIND_LABEL, METHOD_LABEL, PAYMENT_METHODS } from "@/modules/booking/payments";
-import { whatsappLink } from "@/lib/contact/whatsapp";
+import { countryForTenant, whatsappLink } from "@/lib/contact/whatsapp";
 import { formatMoney } from "@/modules/booking/pricing";
 import { formatLocalDateTime, formatLocalTime } from "@/modules/booking/time";
 import { listCourtsAdmin } from "@/modules/courts/service";
@@ -67,6 +68,7 @@ export default async function BookingDetailPage({ params, searchParams }: { para
   const wa = whatsappLink(
     b.customerPhone,
     `Hola ${b.customerName.split(" ")[0]}, te escribimos de ${tenant.name} por tu turno del ${local.setLocale("es-AR").toFormat("cccc d/LL 'a las' HH:mm")} (${b.court.name}).`,
+    countryForTenant(tenant),
   );
   const hidden = (
     <>
@@ -98,7 +100,7 @@ export default async function BookingDetailPage({ params, searchParams }: { para
               <dt>Duración</dt><dd>{b.durationMinutes} min</dd>
               <dt>Importe</dt><dd>{formatMoney(b.priceAmount, b.currency)}</dd>
               <dt>Abonado</dt><dd>{formatMoney(pay.balance.paid, b.currency)}</dd>
-              <dt>Saldo</dt><dd>{pay.balance.due === null ? "Precio a confirmar" : pay.balance.due === 0 ? <span className={`${ui.badge} ${ui.badgeCONFIRMED}`}>Saldado</span> : <strong>{formatMoney(pay.balance.due, b.currency)}</strong>}</dd>
+              <dt>Saldo</dt><dd>{pay.balance.due === null ? "Precio a confirmar" : pay.balance.due === 0 ? <span className={`${ui.badge} ${ui.badgeCONFIRMED}`}>Saldado</span> : pay.balance.enforceable ? <strong>{formatMoney(pay.balance.due, b.currency)}</strong> : <span>{formatMoney(pay.balance.due, b.currency)} sin cobrar <span className={ui.cellSub}>Inasistencia: no hay una política de cargo definida, así que no se considera deuda.</span></span>}</dd>
               {b.series ? (<><dt>Turno fijo</dt><dd>Se repite cada semana hasta el {b.series.endsOn.toISOString().slice(0, 10).split("-").reverse().join("/")}</dd></>) : null}
               <dt>Origen</dt><dd>{b.source === "ONLINE" ? "Página pública" : "Carga manual"}</dd>
               {b.status === "PENDING" && b.expiresAt ? (<><dt>Vence</dt><dd>{formatLocalDateTime(b.expiresAt, tz)}</dd></>) : null}
@@ -210,7 +212,7 @@ export default async function BookingDetailPage({ params, searchParams }: { para
               </ul>
             ) : <p className={ui.muted}>Todavía no se registraron pagos.</p>}
             {canPay ? (
-              <ActionForm action={recordPaymentAction.bind(null, slug, b.id)} submitLabel="Registrar" variant="secondary" className={ui.stack} resetOnSuccess>
+              <ActionForm action={recordPaymentAction.bind(null, slug, b.id)} submitLabel="Registrar" variant="secondary" className={ui.stack} idempotencyKey={randomUUID()} resetOnSuccess>
                 <div className={ui.grid2}>
                   <label className={ui.field}><span className={ui.label}>Tipo</span>
                     <select className={ui.select} name="kind" defaultValue={pay.balance.paid === 0 ? "DEPOSIT" : "PAYMENT"}>
@@ -223,7 +225,7 @@ export default async function BookingDetailPage({ params, searchParams }: { para
                     </select>
                   </label>
                   <label className={ui.field}><span className={ui.label}>Importe ($)</span>
-                    <input className={ui.input} name="amount" type="number" inputMode="decimal" min="0.01" step="0.01" required defaultValue={pay.balance.due ? (pay.balance.due / 100).toFixed(0) : ""} />
+                    <input className={ui.input} name="amount" type="number" inputMode="decimal" min="0.01" step="0.01" required defaultValue={pay.balance.due && pay.balance.enforceable ? String(pay.balance.due / 100) : ""} />
                   </label>
                   <label className={ui.field}><span className={ui.label}>Nota (opcional)</span>
                     <input className={ui.input} name="note" maxLength={300} placeholder="Ej.: transferencia de Juan" />

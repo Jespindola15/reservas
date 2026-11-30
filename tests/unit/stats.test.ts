@@ -38,7 +38,7 @@ describe("computeStats", () => {
       firstBookingAt: new Map([["c1", new Date("2029-01-01")], ["c2", new Date("2030-03-05")]]),
       rangeStart: new Date("2030-03-01T03:00:00Z"),
     });
-    expect(s.money).toEqual({ collected: 3_000, projected: 18_000, pendingCollection: 7_000 });
+    expect(s.money).toEqual({ collected: 3_000, projected: 18_000, pendingCollection: 7_000, noShowUnpaid: 0 });
     expect(s.bookings).toMatchObject({ total: 5, active: 3, cancelled: 1, withoutPrice: 1 });
     expect(s.occupancy).toEqual({ openMinutes: 600, bookedMinutes: 180, pct: 30 });
     expect(s.cancellationRate).toBe(25); // 1 de 4 (las vencidas no cuentan)
@@ -46,9 +46,22 @@ describe("computeStats", () => {
     expect(s.byHour[20]).toBe(2); // 23 UTC = 20 h local
     expect(s.byWeekday[1]).toBe(3); // martes
   });
+  it("inasistencias: no se proyectan ni se exigen sin política; lo cobrado sí cuenta", () => {
+    const s = computeStats({
+      tz: TZ,
+      bookings: [b("a", "CONFIRMED", 23, 10_000), b("n", "NO_SHOW", 22, 12_000, "c2")],
+      paymentsInRange: [{ bookingId: "n", kind: "DEPOSIT", amount: 3_000, paidAt: NOW }],
+      paymentsOfBookings: [{ bookingId: "n", kind: "DEPOSIT", amount: 3_000, paidAt: NOW }],
+      courts: [{ id: "k1", name: "Cancha 1", openMinutes: 600 }],
+      firstBookingAt: new Map(),
+      rangeStart: new Date("2030-03-01T03:00:00Z"),
+    });
+    expect(s.money).toEqual({ collected: 3_000, projected: 10_000, pendingCollection: 10_000, noShowUnpaid: 9_000 });
+    expect(s.bookings.noShow).toBe(1);
+  });
   it("sin datos devuelve ceros, no inventa", () => {
     const s = computeStats({ tz: TZ, bookings: [], paymentsInRange: [], paymentsOfBookings: [], courts: [], firstBookingAt: new Map(), rangeStart: NOW });
-    expect(s.money).toEqual({ collected: 0, projected: 0, pendingCollection: 0 });
+    expect(s.money).toEqual({ collected: 0, projected: 0, pendingCollection: 0, noShowUnpaid: 0 });
     expect(s.occupancy.pct).toBeNull();
     expect(s.cancellationRate).toBe(0);
   });

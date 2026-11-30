@@ -163,7 +163,7 @@ a.listRow:hover { background: var(--surface-2); }
 @media (min-width: 900px) { .stats { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
 .stat { display: flex; flex-direction: column; gap: 4px; }
 .statLabel { color: var(--text-muted); font-size: var(--fs-sm); font-weight: 550; }
-.statValue { font-size: 1.75rem; font-weight: 750; letter-spacing: -0.03em; font-variant-numeric: tabular-nums; line-height: 1.1; }
+.statValue { font-size: clamp(1.2rem, 5.4vw, 1.75rem); overflow-wrap: anywhere; font-weight: 750; letter-spacing: -0.03em; font-variant-numeric: tabular-nums; line-height: 1.1; }
 .statHint { color: var(--text-faint); font-size: var(--fs-xs); }
 .statTile { display: flex; flex-direction: column; gap: 4px; padding: var(--sp-4); background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-lg); color: var(--text); text-decoration: none; min-width: 0; }
 a.statTile:hover { border-color: var(--border-strong); background: var(--surface-2); }

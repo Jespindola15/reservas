@@ -10,7 +10,10 @@ import { dbDateToString, localMidnight, stringToDbDate, todayIn, weekdayOf, wind
  *  - "Cobrado" = pagos/señas registrados a mano con fecha en el período, menos devoluciones.
  *  - "Proyectado" = precio congelado de las reservas activas del período (pendientes,
  *    confirmadas, jugadas o ausentes). Las reservas sin precio no suman y se informan aparte.
- *  - "Pendiente de cobro" = por reserva confirmada/jugada/ausente: precio − neto abonado (≥ 0).
+ *  - "Pendiente de cobro" = por reserva confirmada/jugada: precio − neto abonado (≥ 0).
+ *  - Inasistencias ("No se presentó"): TURNUP no tiene una política de cargo por inasistencia,
+ *    así que su precio NO se proyecta ni se considera exigible. Lo cobrado se suma en "Cobrado"
+ *    y el resto se informa aparte (noShowUnpaid), sin inventar deuda.
  * Nunca se inventan datos: un período sin reservas devuelve ceros.
  */
 
@@ -19,7 +22,7 @@ export const PERIODS = ["day", "week", "month", "custom"] as const;
 export type Period = (typeof PERIODS)[number];
 
 const OCCUPYING = new Set(["PENDING", "CONFIRMED", "COMPLETED", "NO_SHOW"]);
-const BILLABLE = new Set(["CONFIRMED", "COMPLETED", "NO_SHOW"]);
+const BILLABLE = new Set(["CONFIRMED", "COMPLETED"]);
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
 
 export type Range = { from: string; to: string; days: number };
@@ -109,11 +112,14 @@ export function computeStats(params: {
   const decided = bookings.filter((b) => b.status !== "EXPIRED" && b.status !== "REJECTED").length;
 
   const collected = params.paymentsInRange.reduce((acc, p) => acc + (p.kind === "REFUND" ? -p.amount : p.amount), 0);
-  const projected = active.reduce((acc, b) => acc + (b.priceAmount ?? 0), 0);
+  const projected = active.filter((b) => b.status !== "NO_SHOW").reduce((acc, b) => acc + (b.priceAmount ?? 0), 0);
   const withoutPrice = active.filter((b) => b.priceAmount === null).length;
   const paidBy = netPaidByBooking(params.paymentsOfBookings);
   const pendingCollection = bookings
     .filter((b) => BILLABLE.has(b.status) && b.priceAmount !== null)
+    .reduce((acc, b) => acc + Math.max(0, b.priceAmount! - (paidBy.get(b.id) ?? 0)), 0);
+  const noShowUnpaid = bookings
+    .filter((b) => b.status === "NO_SHOW" && b.priceAmount !== null)
     .reduce((acc, b) => acc + Math.max(0, b.priceAmount! - (paidBy.get(b.id) ?? 0)), 0);
 
   const openMinutes = params.courts.reduce((a, c) => a + c.openMinutes, 0);
@@ -151,7 +157,7 @@ export function computeStats(params: {
 
   return {
     bookings: { total: bookings.length, active: active.length, cancelled, noShow, withoutPrice },
-    money: { collected, projected, pendingCollection },
+    money: { collected, projected, pendingCollection, noShowUnpaid },
     occupancy: { openMinutes, bookedMinutes, pct: openMinutes ? Math.min(100, Math.round((bookedMinutes / openMinutes) * 100)) : null },
     cancellationRate: decided ? Math.round((cancelled / decided) * 1000) / 10 : 0,
     customers: { total: customers.size, new: newCustomers, returning: customers.size - newCustomers },

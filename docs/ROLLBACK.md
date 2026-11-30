@@ -29,3 +29,19 @@ Como las migraciones son aditivas, la versión anterior del código funciona con
   cada rama ocupa espacio del plan gratuito solo por los cambios posteriores).
 - Respaldo semanal cifrado en GitHub Actions (`.github/workflows/backup.yml`) cuando estén cargados los secretos.
 - Historial de Neon (restauración a un punto en el tiempo dentro de la ventana del plan).
+
+## 4. Migración `20261210000000_payment_idempotency` (V2 etapa B)
+
+Agrega `booking_payments.idempotency_key` (texto, **nullable**), un `CHECK` de formato y el índice único
+`(tenant_id, idempotency_key)`. Los pagos históricos quedan con `NULL` y no chocan entre sí.
+
+- **Código anterior con la base nueva:** funciona; ignora la columna (sus pagos se guardan con `NULL`).
+- **Rollback del código:** paso 1 de este documento. No hace falta tocar la base.
+- **Quitar la migración** (solo si se abandona la funcionalidad; se pierden únicamente las claves, no los pagos):
+
+```sql
+DROP INDEX IF EXISTS "booking_payments_tenant_id_idempotency_key_key";
+ALTER TABLE "booking_payments" DROP CONSTRAINT IF EXISTS "booking_payments_idempotency_key";
+ALTER TABLE "booking_payments" DROP COLUMN IF EXISTS "idempotency_key";
+DELETE FROM "_prisma_migrations" WHERE migration_name = '20261210000000_payment_idempotency';
+```

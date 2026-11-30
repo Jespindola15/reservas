@@ -5,7 +5,7 @@ import { Icon } from "@/components/shell/icons";
 import { StatusBadge } from "@/components/status/StatusBadge";
 import ui from "@/components/ui.module.css";
 import { requireTenantPage } from "@/lib/auth/page";
-import { whatsappLink } from "@/lib/contact/whatsapp";
+import { countryForTenant, whatsappLink } from "@/lib/contact/whatsapp";
 import { formatLocalDateTime, formatLocalTime, localMidnight } from "@/modules/booking/time";
 import { getDashboard } from "@/modules/dashboard/queries";
 import { hasPermission } from "@/modules/access/authorize";
@@ -107,7 +107,7 @@ export default async function DashboardPage({ params }: { params: Promise<{ slug
             ) : (
               <ul className={ui.list}>
                 {d.agenda.map((b) => {
-                  const wa = whatsappLink(b.customerPhone, `Hola ${b.customerName.split(" ")[0]}, te escribimos de ${tenant.name} por tu turno de hoy a las ${formatLocalTime(b.startsAt, tz)}.`);
+                  const wa = whatsappLink(b.customerPhone, `Hola ${b.customerName.split(" ")[0]}, te escribimos de ${tenant.name} por tu turno de hoy a las ${formatLocalTime(b.startsAt, tz)}.`, countryForTenant(tenant));
                   const past = b.endsAt < now;
                   return (
                     <li key={b.id} className={`${ui.listRow} ${past ? styles.past : ""}`}>

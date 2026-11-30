@@ -795,3 +795,28 @@ test("superadmin suspende a un jugador: su sesión deja de funcionar al instante
   await expect(player.getByText("Ingresá para ver tus reservas en todos los complejos.")).toBeVisible();
   await player.close();
 });
+
+test("responsive: el detalle de reserva y Finanzas no tienen scroll horizontal en 6 anchos y conservan sus acciones", async ({ page, request }) => {
+  const { res, json } = await apiBook(request, "padel-centro", 0, 7);
+  expect(res.status()).toBe(201);
+  await login(page, "duenio@padel-centro.example.com", OWNER_PW);
+  await page.waitForURL("**/panel/padel-centro");
+  await page.goto(`/panel/padel-centro/reservas?q=${json.code}`);
+  await page.getByRole("link", { name: /Persona 7/ }).first().click();
+  await expect(page.getByRole("heading", { name: "Pagos y señas" })).toBeVisible();
+  const detail = page.url();
+  for (const url of [detail, "/panel/padel-centro/finanzas"]) {
+    for (const width of [360, 390, 430, 768, 1024, 1440]) {
+      await page.setViewportSize({ width, height: width < 768 ? 844 : 900 });
+      await page.goto(url);
+      const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+      expect(overflow, `${url} a ${width}px`).toBeLessThanOrEqual(0);
+      if (url === detail) {
+        for (const name of ["Registrar", "Guardar"]) {
+          const box = await page.getByRole("button", { name, exact: true }).first().boundingBox();
+          expect(box && box.x >= 0 && box.x + box.width <= width, `${name} visible a ${width}px`).toBe(true);
+        }
+      }
+    }
+  }
+});

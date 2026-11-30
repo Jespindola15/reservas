@@ -1,9 +1,12 @@
 .columns { display: grid; gap: 1rem; grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr); align-items: start; }
-@media (max-width: 1000px) { .columns { grid-template-columns: 1fr; } }
+/* minmax(0, …): una columna nunca crece por el ancho de su contenido (emails, textos largos, campos). */
+.columns > * { min-width: 0; }
+@media (max-width: 1000px) { .columns { grid-template-columns: minmax(0, 1fr); } }
 
-.dl { display: grid; grid-template-columns: max-content 1fr; gap: 0.45rem 1rem; margin: 0 0 1rem; }
+.dl { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 0.45rem 1rem; margin: 0 0 1rem; }
 .dl dt { color: var(--text-faint); font-size: 0.85rem; }
-.dl dd { margin: 0; }
+.dl dd { margin: 0; min-width: 0; overflow-wrap: anywhere; }
+@media (max-width: 480px) { .dl { grid-template-columns: minmax(0, 1fr); gap: 0.1rem; } .dl dd { margin-bottom: 0.5rem; } }
 
 .actions { display: flex; gap: 0.5rem; flex-wrap: wrap; padding-top: 1rem; border-top: 1px solid var(--border); }
 .actions form { display: flex; flex-direction: column; gap: 0.4rem; }

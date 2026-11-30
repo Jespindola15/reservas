@@ -5,41 +5,97 @@ import { localMidnight, todayIn } from "@/modules/booking/time";
  * Finanzas del complejo. Solo cuenta como ingreso el dinero REGISTRADO por el equipo
  * (pagos cargados a mano o transferencias verificadas). Las transferencias informadas por
  * jugadores y todavía no verificadas se muestran aparte y NO se suman.
+ *
+ * Los TOTALES se calculan con agregaciones en PostgreSQL sobre TODOS los pagos del período
+ * (sin límite de filas). Solo el listado de movimientos se pagina. Los pagos anulados se
+ * borran con auditoría, así que nunca suman. Cada total se separa por moneda: nunca se
+ * mezclan importes de monedas distintas.
  */
 export const METHOD_LABEL: Record<string, string> = { CASH: "Efectivo", TRANSFER: "Transferencia", CARD: "Tarjeta", MERCADOPAGO_MANUAL: "Mercado Pago (manual)", OTHER: "Otro" };
 export const KIND_LABEL: Record<string, string> = { DEPOSIT: "Seña", PAYMENT: "Pago", REFUND: "Devolución" };
 
-export async function getFinance(ctx: TenantContext, tz: string, period: { from?: string; to?: string }, now: Date = new Date()) {
+export const FINANCE_PAGE_SIZE = 50;
+
+export type CurrencyTotals = { currency: string; total: number; deposits: number; payments: number; refunds: number; count: number };
+
+const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
+
+/** Período local inclusivo [from, to]. Fechas inválidas → valor por defecto; si from > to se invierten. */
+export function resolveFinancePeriod(tz: string, period: { from?: string; to?: string }, now: Date = new Date()) {
   const today = todayIn(tz, now);
-  const valid = (d?: string) => (d && /^\d{4}-\d{2}-\d{2}$/.test(d) && localMidnight(d, tz) ? d : undefined);
-  const from = valid(period.from) ?? `${today.slice(0, 7)}-01`;
-  const to = valid(period.to) ?? today;
-  const start = localMidnight(from, tz)!.toJSDate();
-  const end = localMidnight(to, tz)!.plus({ days: 1 }).toJSDate();
+  const valid = (d?: string) => (d && DATE_RE.test(d) && localMidnight(d, tz) ? d : undefined);
+  let from = valid(period.from) ?? `${today.slice(0, 7)}-01`;
+  let to = valid(period.to) ?? today;
+  if (from > to) [from, to] = [to, from];
+  return { from, to, start: localMidnight(from, tz)!.toJSDate(), end: localMidnight(to, tz)!.plus({ days: 1 }).toJSDate() };
+}
+
+export async function getFinance(
+  ctx: TenantContext,
+  tz: string,
+  period: { from?: string; to?: string; page?: string | number },
+  now: Date = new Date(),
+  currency?: string,
+) {
+  const { from, to, start, end } = resolveFinancePeriod(tz, period, now);
+  const requested = Math.floor(Number(period.page ?? 1));
   return withTenant(ctx, async (tx) => {
+    const tenantCurrency = currency ?? (await tx.tenant.findUniqueOrThrow({ where: { id: ctx.tenantId }, select: { currency: true } })).currency;
+
+    // Totales por moneda, tipo y medio: una sola agregación sobre todos los pagos del período.
+    const rows = await tx.$queryRaw<{ currency: string; kind: string; method: string; amount: bigint; n: bigint }[]>`
+      SELECT b.currency, p.kind::text AS kind, p.method::text AS method, sum(p.amount)::bigint AS amount, count(*)::bigint AS n
+      FROM booking_payments p
+      JOIN bookings b ON b.tenant_id = p.tenant_id AND b.id = p.booking_id
+      WHERE p.tenant_id = ${ctx.tenantId}::uuid AND p.paid_at >= ${start} AND p.paid_at < ${end}
+      GROUP BY b.currency, p.kind, p.method`;
+
+    const byCurrency = new Map<string, CurrencyTotals>();
+    const byMethod = new Map<string, number>();
+    for (const r of rows) {
+      const amount = Number(r.amount);
+      const t = byCurrency.get(r.currency) ?? { currency: r.currency, total: 0, deposits: 0, payments: 0, refunds: 0, count: 0 };
+      t.count += Number(r.n);
+      if (r.kind === "REFUND") { t.refunds += amount; t.total -= amount; }
+      else { t.total += amount; if (r.kind === "DEPOSIT") t.deposits += amount; else t.payments += amount; }
+      byCurrency.set(r.currency, t);
+      if (r.currency === tenantCurrency) byMethod.set(r.method, (byMethod.get(r.method) ?? 0) + (r.kind === "REFUND" ? -amount : amount));
+    }
+    const main = byCurrency.get(tenantCurrency) ?? { currency: tenantCurrency, total: 0, deposits: 0, payments: 0, refunds: 0, count: 0 };
+    const otherCurrencies = [...byCurrency.values()].filter((t) => t.currency !== tenantCurrency);
+
+    // Listado paginado (solo para mostrar). Orden estable: fecha de pago y id.
+    const totalRows = [...byCurrency.values()].reduce((a, t) => a + t.count, 0);
+    const pages = Math.max(1, Math.ceil(totalRows / FINANCE_PAGE_SIZE));
+    const page = Number.isFinite(requested) ? Math.min(Math.max(1, requested), pages) : 1;
     const payments = await tx.bookingPayment.findMany({
       where: { tenantId: ctx.tenantId, paidAt: { gte: start, lt: end } },
-      orderBy: { paidAt: "desc" },
-      take: 500,
-      select: { id: true, kind: true, method: true, amount: true, paidAt: true, note: true, booking: { select: { id: true, code: true, customerName: true } } },
+      orderBy: [{ paidAt: "desc" }, { id: "desc" }],
+      skip: (page - 1) * FINANCE_PAGE_SIZE,
+      take: FINANCE_PAGE_SIZE,
+      select: { id: true, kind: true, method: true, amount: true, paidAt: true, note: true, booking: { select: { id: true, code: true, customerName: true, currency: true } } },
     });
+
     const pending = await tx.booking.aggregate({
-      where: { tenantId: ctx.tenantId, status: "PENDING", paymentStatus: "TRANSFER_REPORTED" },
+      where: { tenantId: ctx.tenantId, status: "PENDING", paymentStatus: "TRANSFER_REPORTED", currency: tenantCurrency },
       _sum: { amountDue: true },
       _count: { _all: true },
     });
     const incidents = await tx.paymentIncident.count({ where: { tenantId: ctx.tenantId, status: "OPEN" } });
-    const sign = (p: { kind: string; amount: number }) => (p.kind === "REFUND" ? -p.amount : p.amount);
-    const byMethod = new Map<string, number>();
-    for (const p of payments) byMethod.set(p.method, (byMethod.get(p.method) ?? 0) + sign(p));
     return {
       from, to,
-      total: payments.reduce((a, p) => a + sign(p), 0),
-      deposits: payments.filter((p) => p.kind === "DEPOSIT").reduce((a, p) => a + p.amount, 0),
-      refunds: payments.filter((p) => p.kind === "REFUND").reduce((a, p) => a + p.amount, 0),
+      currency: tenantCurrency,
+      total: main.total,
+      deposits: main.deposits,
+      refunds: main.refunds,
+      movements: main.count,
       byMethod: [...byMethod.entries()].map(([method, amount]) => ({ method, amount })).sort((a, b) => b.amount - a.amount),
+      otherCurrencies,
       payments,
-      truncated: payments.length === 500,
+      page,
+      pages,
+      totalRows,
+      pageSize: FINANCE_PAGE_SIZE,
       pendingReview: { count: pending._count._all, amount: pending._sum.amountDue ?? 0 },
       openIncidents: incidents,
     };

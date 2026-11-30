@@ -116,7 +116,7 @@ export default async function StatsPage({ params, searchParams }: { params: Prom
         <div className={ui.card}><div className={ui.stat}>
           <span className={ui.statLabel}>Pendiente de cobro</span>
           <span className={ui.statValue}>{money(s.money.pendingCollection)}</span>
-          <span className={ui.statHint}>Confirmadas/jugadas sin saldar</span>
+          <span className={ui.statHint}>Confirmadas/jugadas sin saldar{s.money.noShowUnpaid ? ` · inasistencias sin cobrar ${money(s.money.noShowUnpaid)} (no se suman: no hay política de cargo)` : ""}</span>
         </div></div>
         <div className={ui.card}><div className={ui.stat}>
           <span className={ui.statLabel}>Reservas</span>

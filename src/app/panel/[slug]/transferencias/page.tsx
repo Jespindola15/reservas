@@ -5,7 +5,7 @@ import { ActionForm } from "@/components/ActionForm";
 import { FilterBar } from "@/components/FilterBar";
 import ui from "@/components/ui.module.css";
 import { requireTenantPage } from "@/lib/auth/page";
-import { whatsappLink } from "@/lib/contact/whatsapp";
+import { countryForTenant, whatsappLink } from "@/lib/contact/whatsapp";
 import { hasPermission } from "@/modules/access/authorize";
 import { formatMoney } from "@/modules/booking/pricing";
 import { formatLocalDateTime, formatLocalTime } from "@/modules/booking/time";
@@ -92,7 +92,7 @@ export default async function TransfersPage({ params, searchParams }: { params: 
             {data.bookings.map((b) => {
               const balance = b.priceAmount !== null && b.amountDue !== null ? b.priceAmount - b.amountDue : null;
               const left = b.status === "PENDING" ? remaining(b.expiresAt, data.now) : null;
-              const wa = whatsappLink(b.customerPhone, `Hola ${b.customerName.split(" ")[0]}, te escribimos de ${tenant.name} por tu reserva ${b.code} del ${formatLocalDateTime(b.startsAt, tz)}.`);
+              const wa = whatsappLink(b.customerPhone, `Hola ${b.customerName.split(" ")[0]}, te escribimos de ${tenant.name} por tu reserva ${b.code} del ${formatLocalDateTime(b.startsAt, tz)}.`, countryForTenant(tenant));
               const pending = b.status === "PENDING";
               return (
                 <li key={b.id} className={`${ui.card} ${styles.item}`}>

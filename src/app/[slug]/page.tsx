@@ -12,7 +12,7 @@ import { listPublicReviews } from "@/modules/player/reviews";
 import { reportReviewAction, toggleFavoriteAction } from "../cuenta/actions";
 import ui from "@/components/ui.module.css";
 import { isAppError } from "@/lib/errors";
-import { whatsappLink } from "@/lib/contact/whatsapp";
+import { countryForTenant, whatsappLink } from "@/lib/contact/whatsapp";
 import { directionsUrl } from "@/lib/geo";
 import { MapView } from "@/components/map/MapView";
 import { formatMoney } from "@/modules/booking/pricing";
@@ -79,7 +79,7 @@ export default async function TenantPublicPage({ params, searchParams }: Props) 
           ? "Se transfiere el total del turno al reservar."
           : null;
   const asset = (id: string) => `/api/public/${tenant.slug}/assets/${id}`;
-  const wa = whatsappLink(tenant.whatsapp ?? tenant.contactPhone, `Hola ${tenant.name}, quería consultar por un turno.`);
+  const wa = whatsappLink(tenant.whatsapp ?? tenant.contactPhone, `Hola ${tenant.name}, quería consultar por un turno.`, countryForTenant(tenant));
   const maps = directionsUrl(tenant);
   const brand = brandVars(tenant.brandColor);
   const SPORT: Record<string, string> = { FOOTBALL_5: "Fútbol 5", FOOTBALL_7: "Fútbol 7", FOOTBALL_8: "Fútbol 8", FOOTBALL_11: "Fútbol 11", PADEL: "Pádel", OTHER: "Otros deportes" };

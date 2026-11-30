@@ -33,7 +33,7 @@ describe("pagos y señas (registro manual)", () => {
     expect(total).toBeGreaterThan(0);
     await recordPayment(f.ctx, { bookingId: booking.id, kind: "DEPOSIT", method: "TRANSFER", amount: (total / 2 / 100).toFixed(2) }, actor);
     let p = await getBookingPayments(f.ctx, booking.id);
-    expect(p.balance).toEqual({ total, paid: total / 2, due: total / 2 });
+    expect(p.balance).toEqual({ total, paid: total / 2, due: total / 2, enforceable: true });
     await recordPayment(f.ctx, { bookingId: booking.id, kind: "PAYMENT", method: "CASH", amount: (total / 2 / 100).toFixed(2), note: "en la caja" }, actor);
     p = await getBookingPayments(f.ctx, booking.id);
     expect(p.balance.due).toBe(0);
@@ -47,13 +47,15 @@ describe("pagos y señas (registro manual)", () => {
     const { booking } = await createBooking(f.ctx, onlineInput(f.court.id, at(DAY, "20:00")), publicActor, opts);
     await expectCode(recordPayment(f.ctx, { bookingId: booking.id, kind: "PAYMENT", method: "CASH", amount: "-5" }, actor), "VALIDATION_ERROR");
     await expectCode(recordPayment(f.ctx, { bookingId: booking.id, kind: "PAYMENT", method: "BITCOIN" as never, amount: "5" }, actor), "VALIDATION_ERROR");
-    const r = await recordPayment(f.ctx, { bookingId: booking.id, kind: "PAYMENT", method: "CASH", amount: "1500" }, actor);
+    // V2 etapa B: cobrar más que el precio ($ 1.350) se rechaza.
+    await expectCode(recordPayment(f.ctx, { bookingId: booking.id, kind: "PAYMENT", method: "CASH", amount: "1500" }, actor), "PAYMENT_EXCEEDS_BALANCE");
+    const r = await recordPayment(f.ctx, { bookingId: booking.id, kind: "PAYMENT", method: "CASH", amount: "1350" }, actor);
     expect(hasPermission("STAFF", "payment.void")).toBe(false);
     expect(hasPermission("ADMIN", "payment.void")).toBe(true);
     await voidPayment(f.ctx, r.id, actor);
     expect((await getBookingPayments(f.ctx, booking.id)).payments).toHaveLength(0);
     const log = await owner.auditLog.findFirstOrThrow({ where: { action: "booking.payment.voided" } });
-    expect(log.metadata).toMatchObject({ amount: 150_000, method: "CASH" });
+    expect(log.metadata).toMatchObject({ amount: 135_000, method: "CASH" });
   });
 
   it("aislamiento: no se pueden ver ni registrar pagos de reservas de otro complejo", async () => {
@@ -66,7 +68,7 @@ describe("pagos y señas (registro manual)", () => {
   });
 
   it("saldo sin precio definido", () => {
-    expect(computeBalance(null, [{ kind: "DEPOSIT", amount: 500 }])).toEqual({ total: null, paid: 500, due: null });
+    expect(computeBalance(null, [{ kind: "DEPOSIT", amount: 500 }])).toEqual({ total: null, paid: 500, due: null, enforceable: true });
   });
 });
 

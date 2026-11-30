@@ -13,7 +13,7 @@ import { formatLocalDateTime, formatLocalTime } from "@/modules/booking/time";
 import { SPORT_LABEL } from "@/modules/courts/service";
 import { ForgetPending } from "@/components/transfer/ForgetPending";
 import { TransferPanel } from "@/components/transfer/TransferPanel";
-import { whatsappLink } from "@/lib/contact/whatsapp";
+import { countryForTenant, whatsappLink } from "@/lib/contact/whatsapp";
 import { cancelOwnBookingAction, reportTransferAction } from "./actions";
 import styles from "../../public.module.css";
 
@@ -93,7 +93,7 @@ export default async function TrackingPage({ params, searchParams }: { params: P
                   </label>
                 </ActionForm>
               ) : null}
-              <ContactComplex name={view.tenant.name} phone={view.tenant.contactPhone} code={view.code} />
+              <ContactComplex name={view.tenant.name} phone={view.tenant.contactPhone} code={view.code} timezone={view.tenant.timezone} />
               <p className={ui.faint} style={{ marginTop: "var(--sp-4)" }}>
                 Guardá este enlace: es la única forma de volver a esta pantalla si no tenés cuenta. No lo compartas.
                 {view.canCancel ? <> ¿Te equivocaste de horario? <a href="#cancelar">Cancelar la reserva</a>.</> : null}
@@ -174,7 +174,7 @@ export default async function TrackingPage({ params, searchParams }: { params: P
               ) : view.status === "PENDING" || view.status === "CONFIRMED" ? (
                 <p className={`${ui.alert} ${ui.alertInfo}`}>El plazo para cancelar online terminó. Comunicate con el complejo.</p>
               ) : null}
-              <ContactComplex name={view.tenant.name} phone={view.tenant.contactPhone} code={view.code} />
+              <ContactComplex name={view.tenant.name} phone={view.tenant.contactPhone} code={view.code} timezone={view.tenant.timezone} />
               <ForgetPending code={view.code} />
               <p className={ui.faint} style={{ marginTop: "1rem" }}>Guardá este enlace: es la única forma de consultar o cancelar tu reserva. No lo compartas.</p>
             </section>
@@ -186,9 +186,9 @@ export default async function TrackingPage({ params, searchParams }: { params: P
 }
 
 /** Botones para hablar con el complejo (abren WhatsApp o el teléfono; TURNUP no envía nada solo). */
-function ContactComplex({ name, phone, code }: { name: string; phone: string | null; code: string }) {
+function ContactComplex({ name, phone, code, timezone }: { name: string; phone: string | null; code: string; timezone?: string }) {
   if (!phone) return null;
-  const wa = whatsappLink(phone, `Hola, te escribo por mi reserva ${code} en ${name}.`);
+  const wa = whatsappLink(phone, `Hola, te escribo por mi reserva ${code} en ${name}.`, countryForTenant({ timezone }));
   return (
     <div className={ui.row} style={{ marginTop: "var(--sp-3)" }}>
       {wa ? <a className={`${ui.button} ${ui.buttonSecondary} ${ui.buttonSmall}`} href={wa} target="_blank" rel="noopener noreferrer">WhatsApp al complejo</a> : null}

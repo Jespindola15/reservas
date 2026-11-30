@@ -11,15 +11,16 @@ import { getFinance, KIND_LABEL, METHOD_LABEL } from "@/modules/dashboard/financ
 
 export const metadata: Metadata = { title: "Finanzas" };
 
-export default async function FinancePage({ params, searchParams }: { params: Promise<{ slug: string }>; searchParams: Promise<{ desde?: string; hasta?: string }> }) {
+export default async function FinancePage({ params, searchParams }: { params: Promise<{ slug: string }>; searchParams: Promise<{ desde?: string; hasta?: string; pagina?: string }> }) {
   const { slug } = await params;
   const sp = await searchParams;
   const access = await requireTenantPage(slug, "stats.read");
   if (!access) notFound();
   const { tenant } = access;
-  const f = await getFinance(access.ctx, tenant.timezone, { from: sp.desde, to: sp.hasta });
+  const f = await getFinance(access.ctx, tenant.timezone, { from: sp.desde, to: sp.hasta, page: sp.pagina }, new Date(), tenant.currency);
   const money = (c: number) => formatMoney(c, tenant.currency);
   const base = `/panel/${slug}`;
+  const pageHref = (n: number) => `${base}/finanzas?desde=${f.from}&hasta=${f.to}&pagina=${n}`;
 
   return (
     <>
@@ -38,7 +39,7 @@ export default async function FinancePage({ params, searchParams }: { params: Pr
       </form>
 
       <section className={ui.stats} aria-label="Resumen del período">
-        <div className={ui.statTile}><span className={ui.statLabel}>Ingresos registrados</span><span className={ui.statValue}>{money(f.total)}</span><span className={ui.statHint}>Neto de devoluciones</span></div>
+        <div className={ui.statTile}><span className={ui.statLabel}>Ingresos registrados</span><span className={ui.statValue}>{money(f.total)}</span><span className={ui.statHint}>Neto de devoluciones · {f.movements} movimiento(s)</span></div>
         <div className={ui.statTile}><span className={ui.statLabel}>Señas</span><span className={ui.statValue}>{money(f.deposits)}</span><span className={ui.statHint}>Incluidas en ingresos</span></div>
         <div className={ui.statTile}><span className={ui.statLabel}>Devoluciones</span><span className={ui.statValue}>{money(f.refunds)}</span><span className={ui.statHint}>Hechas por el complejo</span></div>
         <Link href={`${base}/transferencias`} className={`${ui.statTile} ${f.pendingReview.count ? ui.statTileAlert : ""}`}>
@@ -47,6 +48,13 @@ export default async function FinancePage({ params, searchParams }: { params: Pr
           <span className={ui.statHint}>{f.pendingReview.count} transferencia(s) informadas</span>
         </Link>
       </section>
+
+      {f.otherCurrencies.length ? (
+        <p className={ui.alert + " " + ui.alertWarn} style={{ marginTop: "var(--sp-4)" }}>
+          <Icon name="alert" />
+          <span>Hay pagos de reservas en otra moneda que no se suman a los totales: {f.otherCurrencies.map((c) => `${formatMoney(c.total, c.currency)} (${c.count})`).join(" · ")}.</span>
+        </p>
+      ) : null}
 
       {f.openIncidents ? (
         <Link href={`${base}/transferencias?estado=incidencias`} className={ui.alert + " " + ui.alertWarn} style={{ marginTop: "var(--sp-4)", textDecoration: "none" }}>
@@ -70,14 +78,20 @@ export default async function FinancePage({ params, searchParams }: { params: Pr
                       <td data-label="Fecha">{formatLocalDateTime(p.paidAt, tenant.timezone)}</td>
                       <td data-label="Tipo">{KIND_LABEL[p.kind] ?? p.kind}</td>
                       <td data-label="Medio">{METHOD_LABEL[p.method] ?? p.method}</td>
-                      <td data-label="Importe" className={ui.num} style={{ textAlign: "right", color: p.kind === "REFUND" ? "var(--danger)" : undefined }}>{p.kind === "REFUND" ? "−" : ""}{money(p.amount)}</td>
+                      <td data-label="Importe" className={ui.num} style={{ textAlign: "right", color: p.kind === "REFUND" ? "var(--danger)" : undefined }}>{p.kind === "REFUND" ? "−" : ""}{formatMoney(p.amount, p.booking.currency)}</td>
                     </tr>
                   ))}
                 </tbody>
               </table>
             </div>
           )}
-          {f.truncated ? <p className={ui.faint}>Se muestran los últimos 500 movimientos del período.</p> : null}
+          {f.pages > 1 ? (
+            <nav className={ui.toolbar} aria-label="Páginas de movimientos" style={{ marginTop: "var(--sp-3)" }}>
+              {f.page > 1 ? <Link className={`${ui.button} ${ui.buttonSecondary} ${ui.buttonSmall}`} href={pageHref(f.page - 1)}>Anteriores</Link> : null}
+              <span className={ui.muted}>Página {f.page} de {f.pages} · {f.totalRows} movimientos</span>
+              {f.page < f.pages ? <Link className={`${ui.button} ${ui.buttonSecondary} ${ui.buttonSmall}`} href={pageHref(f.page + 1)}>Siguientes</Link> : null}
+            </nav>
+          ) : null}
         </section>
         <aside className={ui.card} aria-labelledby="medios">
           <h2 id="medios">Por medio de pago</h2>

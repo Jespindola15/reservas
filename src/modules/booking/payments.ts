@@ -1,7 +1,7 @@
 import { z } from "zod";
 import type { PaymentKind } from "@/generated/prisma/client";
 import { audit, type Actor } from "@/lib/audit";
-import { withTenant, type TenantContext } from "@/lib/db/tenant-context";
+import { withTenant, type TenantContext, type Tx } from "@/lib/db/tenant-context";
 import { AppError } from "@/lib/errors";
 import { parseOrThrow } from "@/lib/validation";
 
@@ -9,6 +9,13 @@ import { parseOrThrow } from "@/lib/validation";
  * Pagos y señas registrados A MANO (efectivo, transferencia, posnet...). No hay cobro
  * online ni se guardan datos de tarjetas. Los registros no se editan: se anulan (borrado
  * auditado) y se cargan de nuevo, para que la historia sea trazable.
+ *
+ * Integridad (V2 etapa B):
+ *  - Cada operación lleva una clave de idempotencia PERSISTENTE (índice único por complejo):
+ *    repetir la misma operación devuelve el pago ya registrado en lugar de duplicarlo.
+ *  - La fila de la reserva se bloquea (SELECT … FOR UPDATE) durante el registro o la anulación,
+ *    así dos cobros simultáneos se calculan uno después del otro.
+ *  - Una seña o pago nunca puede superar el saldo pendiente calculado por el SERVIDOR.
  */
 export const PAYMENT_METHODS = ["CASH", "TRANSFER", "CARD", "MERCADOPAGO_MANUAL", "OTHER"] as const;
 export const METHOD_LABEL: Record<(typeof PAYMENT_METHODS)[number], string> = {
@@ -23,45 +30,95 @@ export const paymentSchema = z.object({
   /** En pesos (con hasta 2 decimales); se guarda en centavos. */
   amount: z.coerce.number().positive().max(1_000_000).transform((v) => Math.round(v * 100)),
   note: z.string().trim().max(300).optional().transform((v) => v || null),
+  /** Clave única de la operación (la genera el formulario). Opcional solo por compatibilidad. */
+  idempotencyKey: z.string().regex(/^[A-Za-z0-9_-]{16,80}$/).optional(),
 });
 
-export type Balance = { total: number | null; paid: number; due: number | null };
+/**
+ * total = precio congelado de la reserva; paid = neto abonado (pagos − devoluciones);
+ * due = lo que falta para el total. enforceable = si ese saldo es exigible: las inasistencias
+ * no lo son mientras TURNUP no tenga una política de cargo por inasistencia (no se inventa deuda).
+ */
+export type Balance = { total: number | null; paid: number; due: number | null; enforceable: boolean };
 
-export function computeBalance(priceAmount: number | null, payments: { kind: PaymentKind; amount: number }[]): Balance {
+export function computeBalance(priceAmount: number | null, payments: { kind: PaymentKind; amount: number }[], status?: string): Balance {
   const paid = payments.reduce((a, p) => a + (p.kind === "REFUND" ? -p.amount : p.amount), 0);
-  return { total: priceAmount, paid, due: priceAmount === null ? null : Math.max(0, priceAmount - paid) };
+  return { total: priceAmount, paid, due: priceAmount === null ? null : Math.max(0, priceAmount - paid), enforceable: status !== "NO_SHOW" };
+}
+
+/** Bloquea la fila de la reserva hasta el fin de la transacción (serializa cobros simultáneos). */
+async function lockBooking(tx: Tx, tenantId: string, bookingId: string) {
+  const rows = await tx.$queryRaw<{ id: string }[]>`
+    SELECT id FROM bookings WHERE tenant_id = ${tenantId}::uuid AND id = ${bookingId}::uuid FOR UPDATE`;
+  if (!rows.length) throw new AppError("BOOKING_NOT_FOUND");
 }
 
 export async function getBookingPayments(ctx: TenantContext, bookingId: string) {
   parseOrThrow(z.uuid(), bookingId);
   return withTenant(ctx, async (tx) => {
-    const booking = await tx.booking.findFirst({ where: { id: bookingId, tenantId: ctx.tenantId }, select: { priceAmount: true, currency: true } });
+    const booking = await tx.booking.findFirst({ where: { id: bookingId, tenantId: ctx.tenantId }, select: { priceAmount: true, currency: true, status: true } });
     if (!booking) throw new AppError("BOOKING_NOT_FOUND");
     const payments = await tx.bookingPayment.findMany({
       where: { tenantId: ctx.tenantId, bookingId },
       orderBy: { paidAt: "asc" },
       select: { id: true, kind: true, method: true, amount: true, note: true, paidAt: true },
     });
-    return { payments, currency: booking.currency, balance: computeBalance(booking.priceAmount, payments) };
+    return { payments, currency: booking.currency, balance: computeBalance(booking.priceAmount, payments, booking.status) };
   });
 }
 
 export async function recordPayment(ctx: TenantContext, raw: z.input<typeof paymentSchema>, actor: Actor) {
   const data = parseOrThrow(paymentSchema, raw);
-  return withTenant(ctx, async (tx) => {
+  const run = () => withTenant(ctx, async (tx) => {
+    await lockBooking(tx, ctx.tenantId, data.bookingId);
     const booking = await tx.booking.findFirst({ where: { id: data.bookingId, tenantId: ctx.tenantId }, select: { id: true, priceAmount: true, status: true } });
     if (!booking) throw new AppError("BOOKING_NOT_FOUND");
-    const previous = await tx.bookingPayment.findMany({ where: { tenantId: ctx.tenantId, bookingId: booking.id }, select: { kind: true, amount: true } });
-    const before = computeBalance(booking.priceAmount, previous);
+    const previous = await tx.bookingPayment.findMany({ where: { tenantId: ctx.tenantId, bookingId: booking.id }, select: { id: true, kind: true, method: true, amount: true, idempotencyKey: true } });
+
+    // Reintento de la MISMA operación: se devuelve el pago ya registrado, sin duplicar.
+    if (data.idempotencyKey) {
+      const same = await tx.bookingPayment.findFirst({
+        where: { tenantId: ctx.tenantId, idempotencyKey: data.idempotencyKey },
+        select: { id: true, bookingId: true, kind: true, method: true, amount: true },
+      });
+      if (same) {
+        if (same.bookingId !== booking.id || same.kind !== data.kind || same.method !== data.method || same.amount !== data.amount) {
+          throw new AppError("IDEMPOTENCY_MISMATCH");
+        }
+        return { id: same.id, replayed: true, balance: computeBalance(booking.priceAmount, previous, booking.status) };
+      }
+    }
+
+    const before = computeBalance(booking.priceAmount, previous, booking.status);
     if (data.kind === "REFUND" && data.amount > before.paid) throw new AppError("VALIDATION_ERROR", { field: "amount", reason: "refund_exceeds_paid" });
     if (data.kind !== "REFUND" && ["REJECTED", "EXPIRED"].includes(booking.status)) throw new AppError("VALIDATION_ERROR", { reason: "booking_not_active" });
+    // Tope: lo cobrado nunca supera el precio de la reserva (si el precio está definido).
+    if (data.kind !== "REFUND" && before.due !== null && data.amount > before.due) {
+      throw new AppError("PAYMENT_EXCEEDS_BALANCE", { due: before.due, amount: data.amount });
+    }
     const p = await tx.bookingPayment.create({
-      data: { tenantId: ctx.tenantId, bookingId: booking.id, kind: data.kind, method: data.method, amount: data.amount, note: data.note, recordedByUserId: actor.type === "USER" ? actor.userId : null },
+      data: {
+        tenantId: ctx.tenantId, bookingId: booking.id, kind: data.kind, method: data.method, amount: data.amount, note: data.note,
+        recordedByUserId: actor.type === "USER" ? actor.userId : null, idempotencyKey: data.idempotencyKey ?? null,
+      },
       select: { id: true },
     });
-    await audit(tx, { tenantId: ctx.tenantId, actor, action: "booking.payment.recorded", entityType: "booking", entityId: booking.id, metadata: { paymentId: p.id, kind: data.kind, method: data.method, amount: data.amount } });
-    return { id: p.id, balance: computeBalance(booking.priceAmount, [...previous, { kind: data.kind, amount: data.amount }]) };
+    await audit(tx, { tenantId: ctx.tenantId, actor, action: "booking.payment.recorded", entityType: "booking", entityId: booking.id, metadata: { paymentId: p.id, kind: data.kind, method: data.method, amount: data.amount, dueBefore: before.due } });
+    return { id: p.id, replayed: false, balance: computeBalance(booking.priceAmount, [...previous, { kind: data.kind, amount: data.amount }], booking.status) };
   });
+  try {
+    return await run();
+  } catch (e) {
+    // Dos envíos simultáneos con la misma clave: el segundo choca con el índice único.
+    // Se reintenta una vez y el reintento encuentra el pago ya registrado.
+    if (data.idempotencyKey && isUniqueViolation(e)) return run();
+    throw e;
+  }
+}
+
+function isUniqueViolation(e: unknown): boolean {
+  const err = e as { code?: string; meta?: { code?: string }; cause?: { code?: string } } | null;
+  return err?.code === "P2002" || err?.code === "23505" || err?.meta?.code === "23505" || err?.cause?.code === "23505";
 }
 
 /** Anula un pago cargado por error (solo dueño/administrador). Queda en la auditoría con su importe. */
@@ -70,6 +127,7 @@ export async function voidPayment(ctx: TenantContext, paymentId: string, actor: 
   return withTenant(ctx, async (tx) => {
     const p = await tx.bookingPayment.findFirst({ where: { id: paymentId, tenantId: ctx.tenantId }, select: { id: true, bookingId: true, kind: true, method: true, amount: true } });
     if (!p) throw new AppError("NOT_FOUND");
+    await lockBooking(tx, ctx.tenantId, p.bookingId);
     await tx.bookingPayment.delete({ where: { id: p.id } });
     await audit(tx, { tenantId: ctx.tenantId, actor, action: "booking.payment.voided", entityType: "booking", entityId: p.bookingId, metadata: { paymentId: p.id, kind: p.kind, method: p.method, amount: p.amount } });
   });
