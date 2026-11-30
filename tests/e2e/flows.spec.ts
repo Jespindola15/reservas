@@ -948,7 +948,9 @@ test("V2-D: WhatsApp con vista previa, edición y enlace privado; el jugador ve 
   await player.goto(link);
   await expect(player.getByRole("heading", { name: "Hola, Persona" })).toBeVisible();
   await expect(player.getByText("Confirmada", { exact: true })).toBeVisible();
-  await expect(player.getByText("Abonado")).toHaveCount(0);
+  // Confirmada sin pagos: abonado $ 0 y el saldo completo, siempre visibles (V2-H)
+  await expect(player.locator("dt", { hasText: "Abonado" }).locator("+ dd")).toHaveText("$ 0");
+  await expect(player.locator("dt", { hasText: "Saldo pendiente" }).locator("+ dd")).toContainText("a pagar en el complejo");
   await expect(player.getByText(/^Actualizado a las \d\d:\d\d$/)).toBeVisible();
 
   // El complejo registra una seña: el jugador la ve al actualizar (sin recargar la página)
@@ -957,8 +959,7 @@ test("V2-D: WhatsApp con vista previa, edición y enlace privado; el jugador ve 
   await page.getByRole("button", { name: "Registrar", exact: true }).click();
   await expect(page.getByText("Pago registrado.")).toBeVisible();
   await player.getByRole("button", { name: "Actualizar" }).click();
-  await expect(player.getByText("Abonado")).toBeVisible();
-  await expect(player.getByText("$ 10.000", { exact: false }).first()).toBeVisible();
+  await expect(player.locator("dt", { hasText: "Abonado" }).locator("+ dd")).toHaveText("$ 10.000");
   await expect(player.getByText("a pagar en el complejo")).toBeVisible();
   await player.close();
 });

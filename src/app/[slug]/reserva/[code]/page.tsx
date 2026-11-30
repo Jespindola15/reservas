@@ -70,7 +70,7 @@ export default async function TrackingPage({ params, searchParams }: { params: P
               <dl className={styles.dl} aria-label="Resumen de la reserva">
                 <dt>Código</dt><dd><span className={styles.code}>{view.code}</span></dd>
                 <dt>Turno</dt><dd>{formatLocalDateTime(view.startsAt, view.tenant.timezone)} a {formatLocalTime(view.endsAt, view.tenant.timezone)} hs</dd>
-                <dt>Cancha</dt><dd>{view.court.name} · {SPORT_LABEL[view.court.sport]}</dd>
+                <dt>Cancha</dt><dd>{courtLabel(view.court)}</dd>
                 <dt>Precio del turno</dt><dd>{formatMoney(view.priceAmount, view.currency)}</dd>
                 {view.priceAmount !== null && view.amountDue < view.priceAmount ? (<><dt>Saldo en el complejo</dt><dd>{formatMoney(view.priceAmount - view.amountDue, view.currency)}</dd></>) : null}
               </dl>
@@ -156,11 +156,11 @@ export default async function TrackingPage({ params, searchParams }: { params: P
                 </div>
               ) : null}
               <dl className={styles.dl}>
-                <dt>Cancha</dt><dd>{view.court.name} · {SPORT_LABEL[view.court.sport]}</dd>
+                <dt>Cancha</dt><dd>{courtLabel(view.court)}</dd>
                 <dt>Turno</dt><dd>{formatLocalDateTime(view.startsAt, view.tenant.timezone)} a {formatLocalTime(view.endsAt, view.tenant.timezone)}</dd>
                 <dt>Precio</dt><dd>{formatMoney(view.priceAmount, view.currency)}</dd>
-                {view.paid > 0 ? (<><dt>Abonado</dt><dd>{formatMoney(view.priceAmount !== null ? Math.min(view.paid, view.priceAmount) : view.paid, view.currency)}{view.fullyPaid ? <span className={ui.faint}> · pagado en su totalidad</span> : null}</dd></>) : null}
-                {view.balanceDue !== null && view.balanceDue > 0 && view.paid > 0 ? (<><dt>Saldo</dt><dd>{formatMoney(view.balanceDue, view.currency)} <span className={ui.faint}>a pagar en el complejo</span></dd></>) : null}
+                {view.paid > 0 || view.balanceDue !== null ? (<><dt>Abonado</dt><dd>{formatMoney(view.priceAmount !== null ? Math.min(view.paid, view.priceAmount) : view.paid, view.currency)}{view.fullyPaid ? <span className={ui.faint}> · pagado en su totalidad</span> : null}</dd></>) : null}
+                {view.balanceDue !== null ? (<><dt>Saldo pendiente</dt><dd>{view.balanceDue > 0 ? <>{formatMoney(view.balanceDue, view.currency)} <span className={ui.faint}>a pagar en el complejo</span></> : "Sin saldo pendiente"}</dd></>) : null}
                 {view.amountDue ? (<><dt>{view.amountDue === view.priceAmount ? "A transferir" : "Seña a transferir"}</dt><dd>{formatMoney(view.amountDue, view.currency)}{view.priceAmount !== null && view.amountDue < view.priceAmount ? <span className={ui.faint}> · saldo {formatMoney(view.priceAmount - view.amountDue, view.currency)} en el complejo</span> : null}</dd></>) : null}
                 {view.expiresAt && !view.transfer ? (<><dt>Aprobación</dt><dd>Si no se confirma antes de {formatLocalDateTime(view.expiresAt, view.tenant.timezone)}, el turno se libera.</dd></>) : null}
                 {view.tenant.address ? (<><dt>Dirección</dt><dd>{view.tenant.address}</dd></>) : null}
@@ -188,6 +188,12 @@ export default async function TrackingPage({ params, searchParams }: { params: P
       </main>
     </>
   );
+}
+
+/** "Cancha 2 · Pádel"; sin repetir cuando la cancha ya se llama como el deporte ("Fútbol 7"). */
+function courtLabel(c: { name: string; sport: string }) {
+  const sport = SPORT_LABEL[c.sport as keyof typeof SPORT_LABEL];
+  return !sport || c.name.toLowerCase().includes(sport.toLowerCase()) ? c.name : `${c.name} · ${sport}`;
 }
 
 /** Botones para hablar con el complejo (abren WhatsApp o el teléfono; TURNUP no envía nada solo). */
