@@ -1,4 +1,4 @@
-import Link from "next/link";
+import Link from "@/components/Link";
 import { formatMoney } from "@/modules/booking/pricing";
 import type { CatalogEntry } from "@/modules/marketplace/catalog";
 import styles from "./player.module.css";

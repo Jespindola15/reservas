@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import Link from "next/link";
+import Link from "@/components/Link";
 import { PlayerShell } from "@/components/player/PlayerShell";
 import styles from "@/components/player/player.module.css";
 import ui from "@/components/ui.module.css";

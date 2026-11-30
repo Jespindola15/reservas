@@ -1,6 +1,6 @@
 "use client";
 
-import Link from "next/link";
+import Link from "@/components/Link";
 import { FlashHost } from "./FlashHost";
 import { usePathname } from "next/navigation";
 import { useEffect, useState } from "react";

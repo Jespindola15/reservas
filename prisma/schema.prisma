@@ -563,6 +563,7 @@ model Booking {
   @@unique([tenantId, code])
   @@unique([tenantId, idempotencyKey])
   @@index([tenantId, startsAt])
+  @@index([tenantId, customerId, startsAt])
   @@index([courtId, startsAt])
   @@index([status, expiresAt])
   @@index([tenantId, seriesId])

@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import { fmtDate } from "@/lib/format";
-import Link from "next/link";
+import Link from "@/components/Link";
 import { Icon } from "@/components/shell/icons";
 import ui from "@/components/ui.module.css";
 import { requireSuperadminPage } from "@/lib/auth/dal";

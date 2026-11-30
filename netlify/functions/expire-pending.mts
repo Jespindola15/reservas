@@ -3,12 +3,11 @@
  * POST /api/internal/jobs/tick con CRON_SECRET. El tick es idempotente y seguro ante
  * ejecuciones simultáneas o repetidas; si una ejecución falla, la siguiente retoma lo pendiente.
  *
- * Frecuencia: cada 30 minutos. Cada llamada "despierta" la base de Neon, que queda activa
- * ~5 minutos; con un tick por minuto la base no se suspendería nunca y el plan Free
- * (100 CU-horas/mes) se agotaría a mitad de mes (≈182 CU-h a 0,25 CU). Cada 30 min ≈ 30 CU-h.
- * No afecta la disponibilidad: las solicitudes vencidas dejan de ocupar el turno en el
- * momento (lo resuelven la consulta de disponibilidad y la creación de reservas).
- * Con un plan pago de Neon se puede bajar a "* * * * *" (o cada 5 minutos).
+ * Frecuencia (V2-J, plan gratuito): cada hora, sin ejecuciones de 02:00 a 06:59 de Argentina.
+ * Cada llamada "despierta" la base de Neon (~5 min activa). Antes cada 30 min las 24 h ≈ 30 CU-h/mes
+ * de los 100 del plan Free; ahora ≈ 12 CU-h en el peor caso. Ver src/modules/jobs/schedule.ts
+ * (TICK_CRON debe ser igual a este literal). No afecta la disponibilidad: las solicitudes vencidas
+ * dejan de ocupar el turno en el momento.
  */
 import type { Config } from "@netlify/functions";
 
@@ -31,4 +30,4 @@ const handler = async () => {
 };
 
 export default handler;
-export const config: Config = { schedule: "*/30 * * * *" };
+export const config: Config = { schedule: "5 0-4,10-23 * * *" };

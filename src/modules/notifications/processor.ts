@@ -189,7 +189,7 @@ export async function enqueueForSuperadmins(
 
 async function checkQuotaAlerts(used: number) {
   const { limit, day } = await quotaUsage();
-  const level = used >= Math.floor(limit * 0.95) ? 95 : used >= Math.floor(limit * 0.8) ? 80 : 0;
+  const level = used >= Math.floor(limit * 0.95) ? 95 : used >= Math.floor(limit * 0.85) ? 85 : used >= Math.floor(limit * 0.7) ? 70 : 0;
   if (!level) return;
   const created = await withSystem((tx) => enqueueForSuperadmins(tx, "admin_quota_warning", `admin:quota:${day}:${level}`, { used, limit, level }));
   if (created) {
@@ -244,9 +244,11 @@ export async function scheduleTimedNotifications(now: Date = new Date()) {
       select: { id: true, timezone: true, reminderHoursBefore: true, notifyPlayers: true, notifyOwner: true, digestEnabled: true, digestHour: true, ownerNotificationEmail: true, contactEmail: true, ownerEmailMuted: true },
     });
     for (const t of tenants) {
-      // reminderHoursBefore = 0 apaga los recordatorios del complejo.
-      if (t.notifyPlayers && t.reminderHoursBefore > 0) {
+      // Recordatorios que eligió el complejo (0 = ninguno; ver reminderChoice).
+      const enabled = reminderChoice(t.reminderHoursBefore);
+      if (t.notifyPlayers && (enabled.h24 || enabled.h2)) {
         for (const r of REMINDERS) {
+          if (r.kind === "booking_reminder_24h" ? !enabled.h24 : !enabled.h2) continue;
           const due = await tx.booking.findMany({
             where: {
               tenantId: t.id,
@@ -306,7 +308,8 @@ export async function scheduleTimedNotifications(now: Date = new Date()) {
         }
         if (t.digestEnabled) {
           const local = DateTime.fromJSDate(now, { zone: t.timezone });
-          if (local.hour === t.digestHour) {
+          // ≥ (no ===): la tarea corre cada hora y no de madrugada; la clave por fecha evita duplicados.
+          if (local.hour >= t.digestHour) {
             digests += await enqueue(tx, { tenantId: t.id, kind: "owner_digest", recipient: owner, dedupeKey: `tenant:${t.id}:digest:${local.toISODate()}` });
           }
         }
@@ -314,6 +317,18 @@ export async function scheduleTimedNotifications(now: Date = new Date()) {
     }
     return { reminders, digests, transferAlerts, subscriptionNotices };
   });
+}
+
+/**
+ * Qué recordatorios manda el complejo, guardado en `reminder_hours_before` sin migración (V2-J):
+ * 0 = ninguno, 1 = solo 24 h, 2 = solo 2 h, 3 = ambos. Cualquier otro valor positivo (datos
+ * anteriores: 3 por defecto o 24 desde el panel) significa ambos, como hasta ahora.
+ */
+export function reminderChoice(value: number): { h24: boolean; h2: boolean } {
+  if (value <= 0) return { h24: false, h2: false };
+  if (value === 1) return { h24: true, h2: false };
+  if (value === 2) return { h24: false, h2: true };
+  return { h24: true, h2: true };
 }
 
 /** Los avisos al complejo que el complejo apagó no se encolan ni se envían. */

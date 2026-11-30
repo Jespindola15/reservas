@@ -1,6 +1,6 @@
 "use client";
 
-import Link from "next/link";
+import Link from "@/components/Link";
 import { useSyncExternalStore } from "react";
 import ui from "@/components/ui.module.css";
 import { readPending, type PendingTransfer } from "./pending-store";

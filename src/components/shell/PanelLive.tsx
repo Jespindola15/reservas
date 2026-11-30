@@ -5,9 +5,14 @@ import { useEffect, useRef } from "react";
 
 type Counts = { unread: number; transfers: number; incidents: number };
 
-const INTERVAL_MS = 60_000;
+/**
+ * Cada 3 minutos (V2-J): en el plan gratuito cada consulta es una ejecución de función en Netlify y
+ * mantiene despierta la base de Neon. Al volver a la pestaña o retomar la actividad se consulta en el
+ * momento, así un aviso nuevo aparece enseguida para quien está mirando.
+ */
+const INTERVAL_MS = 3 * 60_000;
 /** Sin interacción durante este tiempo se deja de consultar (la base de datos puede dormirse). */
-const IDLE_MS = 20 * 60_000;
+const IDLE_MS = 10 * 60_000;
 
 /**
  * Actualiza el panel cuando llegan avisos o transferencias nuevas sin recargar la página:

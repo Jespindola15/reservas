@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import Link from "next/link";
+import Link from "@/components/Link";
 import { ActionForm } from "@/components/ActionForm";
 import { EditPanel } from "@/components/EditPanel";
 import { FilterBar } from "@/components/FilterBar";

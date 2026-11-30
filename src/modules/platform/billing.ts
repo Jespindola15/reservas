@@ -1,3 +1,4 @@
+import { getEnv } from "@/lib/env";
 import { z } from "zod";
 import { audit } from "@/lib/audit";
 import { withPlatformAdmin } from "@/lib/db/tenant-context";
@@ -15,7 +16,8 @@ import { LIVE_SUBSCRIPTION, assertSuperadmin } from "./plans";
  */
 
 const DAY = 86_400_000;
-export const FREE_DB_LIMIT_BYTES = 512 * 1024 * 1024;
+/** Límite de almacenamiento de la base (Neon Free: 1 GB por proyecto; configurable). */
+export const dbLimitBytes = () => getEnv().DB_STORAGE_LIMIT_MB * 1024 * 1024;
 
 /** MRR registrado: precio mensual de los planes con suscripción ACTIVE o PAST_DUE vigente (no incluye pruebas). */
 export function computeMrr(subs: { status: string; currentPeriodEnd: Date; plan: { priceAmount: number } }[], now: Date) {
@@ -54,8 +56,8 @@ export async function platformOverview(user: AuthUser, now: Date = new Date()) {
       collected30d: collected30d._sum.amount ?? 0,
       system: {
         dbBytes: Number(size?.bytes ?? 0),
-        /** Plan gratuito de Neon: 0,5 GB por proyecto. Avisar desde el 70 %. */
-        dbLimitBytes: FREE_DB_LIMIT_BYTES,
+        /** Plan gratuito de Neon: 1 GB por proyecto. Se avisa al 70/85/95 %. */
+        dbLimitBytes: dbLimitBytes(),
         emailProvider: emailProviderName(),
         jobs: jobs.map((j) => ({ ...j, stale: !j.lastSuccessAt || now.getTime() - j.lastSuccessAt.getTime() > 2 * 60 * 60 * 1000 })),
       },

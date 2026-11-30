@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import Link from "next/link";
+import Link from "@/components/Link";
 import { ActionForm } from "@/components/ActionForm";
 import { ComplexCard, SPORT_LABEL } from "@/components/player/ComplexCard";
 import { PlayerShell } from "@/components/player/PlayerShell";

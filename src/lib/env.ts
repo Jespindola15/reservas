@@ -66,6 +66,8 @@ const schema = z
     IMAGE_PUBLIC_BASE_URL: z.union([z.literal(""), z.url()]).default(""),
     /** Cupo de almacenamiento del proveedor (MB) para las alertas de consumo. Supabase gratuito: 1024. */
     IMAGE_STORAGE_QUOTA_MB: z.coerce.number().int().min(10).max(1_000_000).default(1024),
+    /** Almacenamiento de PostgreSQL del plan (Neon Free: 1 GB por proyecto). Se avisa al 70/85/95 %. */
+    DB_STORAGE_LIMIT_MB: z.coerce.number().int().min(100).max(10_000_000).default(1024),
     S3_SECRET_ACCESS_KEY: z.string().default(""),
     /** Solo para probar el build de producción en la máquina local (http://localhost). */
     ALLOW_INSECURE_LOCALHOST: z.enum(["true", "false"]).default("false"),

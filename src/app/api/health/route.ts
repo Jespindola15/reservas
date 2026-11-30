@@ -1,3 +1,4 @@
+import { tickStaleMs } from "@/modules/jobs/schedule";
 import { NextResponse } from "next/server";
 import { emailConfigIssues, emailProviderName, getEnv } from "@/lib/env";
 import { logger } from "@/lib/logger";
@@ -11,7 +12,6 @@ import { healthSnapshot } from "@/modules/jobs/runner";
  * 200 = ok/degraded, 503 = down.
  */
 /** La función programada corre cada 30 min (ver netlify/functions/expire-pending.mts). */
-const TICK_STALE_MS = 75 * 60_000;
 
 export async function GET(req: Request) {
   const headers = { "Cache-Control": "no-store" };
@@ -30,7 +30,7 @@ export async function GET(req: Request) {
     return NextResponse.json({ status: "down" }, { status: 503, headers });
   }
   const tickRun = snap.jobs.find((j) => j.name === "tick");
-  const jobsStale = !tickRun?.lastSuccessAt || Date.now() - tickRun.lastSuccessAt.getTime() > TICK_STALE_MS;
+  const jobsStale = !tickRun?.lastSuccessAt || Date.now() - tickRun.lastSuccessAt.getTime() > tickStaleMs();
   const failingJobs = snap.jobs.filter((j) => j.consecutiveFailures > 0).map((j) => j.name);
   const warnings: string[] = [];
   const env = getEnv();
@@ -38,7 +38,7 @@ export async function GET(req: Request) {
   if (emailProviderName() === "disabled") warnings.push("Emails desactivados (EMAIL_PROVIDER)");
   for (const issue of emailConfigIssues()) warnings.push(issue);
   if (!env.CRON_SECRET) warnings.push("CRON_SECRET vacío: la tarea programada no puede ejecutarse");
-  if (jobsStale) warnings.push("La tarea programada no corrió en los últimos 75 minutos (corre cada 30)");
+  if (jobsStale) warnings.push("La tarea programada está atrasada (corre cada hora, salvo de 02:00 a 06:59)");
   if (!snap.safety.ok) {
     logger.error("health.unsafe_db", new Error(snap.safety.problems.join("; ")));
     if (!hasCronSecret(req)) return NextResponse.json({ status: "down" }, { status: 503, headers });

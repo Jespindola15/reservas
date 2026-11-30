@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import { fmtTime, fmtWeekdayDate } from "@/lib/format";
-import Link from "next/link";
+import Link from "@/components/Link";
 import { ActionForm } from "@/components/ActionForm";
 import { SPORT_LABEL } from "@/components/player/ComplexCard";
 import { PlayerShell } from "@/components/player/PlayerShell";

@@ -95,22 +95,66 @@ export async function cleanup(now: Date = new Date()) {
 }
 
 /**
- * Tarea programada ÚNICA (cada minuto). Cada paso es idempotente y seguro ante
+ * Tarea programada ÚNICA (cada hora; ver src/modules/jobs/schedule.ts). Cada paso es idempotente y seguro ante
  * ejecuciones simultáneas; un paso que falla no impide los siguientes.
  */
 export async function tick(now: Date = new Date()) {
   const expire = await runJob("expire_pending", () => expirePendingBookings());
-  // Aviso al complejo cuando a una transferencia informada le quedan ≤ 45 min de revisión.
-  const reviewAlerts = await runJob("transfer_review_alerts", () => withSystem((tx) => tx.$queryRaw<{ n: number }[]>`SELECT app_transfer_review_alerts(45) AS n`));
+  // Aviso al complejo cuando a una transferencia informada le quedan ≤ 75 min de revisión
+  // (la tarea corre cada hora: con 75 el aviso siempre llega antes del vencimiento).
+  const reviewAlerts = await runJob("transfer_review_alerts", () => withSystem((tx) => tx.$queryRaw<{ n: number }[]>`SELECT app_transfer_review_alerts(75) AS n`));
   const schedule = await runJob("schedule_notifications", () => scheduleTimedNotifications(now));
   const send = await runJob("send_notifications", () => processNotifications({ batchSize: 50 }));
   let clean: Awaited<ReturnType<typeof runJob>> | { ok: true; result: "not_due" } = { ok: true, result: "not_due" };
+  let due = false; // limpieza y alertas de consumo: como mucho una vez por hora
   const last = await withSystem((tx) => tx.jobRun.findUnique({ where: { name: "cleanup" }, select: { lastSuccessAt: true } }));
-  if (!last?.lastSuccessAt || now.getTime() - last.lastSuccessAt.getTime() > 3_600_000) {
+  if (!last?.lastSuccessAt || now.getTime() - last.lastSuccessAt.getTime() > 50 * 60_000) {
     clean = await runJob("cleanup", () => cleanup(now));
+    due = true;
   }
+  const usage = due ? await runJob("usage_alerts", () => checkUsageAlerts(now)) : { ok: true as const, result: "not_due" };
   await runJob("tick", async () => ({ at: now.toISOString() }));
-  return { expire, reviewAlerts, schedule, send, cleanup: clean };
+  return { expire, reviewAlerts, schedule, send, cleanup: clean, usage };
+}
+
+/** Nivel de alerta de consumo: 70, 85 o 95 % del límite del plan gratuito (0 = sin alerta). */
+export function usageLevel(used: number, limit: number): 0 | 70 | 85 | 95 {
+  const pct = limit > 0 ? used / limit : 0;
+  return pct >= 0.95 ? 95 : pct >= 0.85 ? 85 : pct >= 0.7 ? 70 : 0;
+}
+
+/**
+ * Alertas de consumo de los planes gratuitos que TURNUP puede medir solo (V2-J): tamaño de la base
+ * (Neon) e imágenes guardadas (Supabase). Una alerta por recurso, nivel y mes (email al superadmin,
+ * aviso en el panel y webhook si está configurado). Los emails diarios se avisan al enviar.
+ * Las CU-horas de Neon y los créditos de Netlify no se pueden leer sin claves de sus APIs:
+ * se revisan en sus paneles (docs/V2_ETAPA_J.md).
+ */
+export async function checkUsageAlerts(now: Date = new Date()) {
+  const { imageStorageUsage } = await import("@/lib/storage/usage");
+  const { dbLimitBytes } = await import("@/modules/platform/billing");
+  const { enqueueForSuperadmins } = await import("@/modules/notifications/processor");
+  const month = now.toISOString().slice(0, 7);
+  const [db, images] = await withSystem(async (tx) => {
+    const [size] = await tx.$queryRaw<{ bytes: bigint }[]>`SELECT pg_database_size(current_database())::bigint AS bytes`;
+    return [Number(size?.bytes ?? 0), await imageStorageUsage(tx)] as const;
+  });
+  const checks = [
+    { resource: "db", label: "Base de datos (Neon)", used: db, limit: dbLimitBytes() },
+    { resource: "images", label: "Imágenes (Supabase)", used: images.bytes, limit: images.quotaBytes },
+  ];
+  const alerts: string[] = [];
+  for (const c of checks) {
+    const level = usageLevel(c.used, c.limit);
+    if (!level) continue;
+    const payload = { resource: c.resource, label: c.label, level, usedMb: Math.round(c.used / 1048576), limitMb: Math.round(c.limit / 1048576) };
+    const created = await withSystem((tx) => enqueueForSuperadmins(tx, "admin_quota_warning", `admin:usage:${c.resource}:${month}:${level}`, payload));
+    if (created) {
+      alerts.push(`${c.resource}:${level}`);
+      await sendAlert(`usage-${c.resource}-${level}`, `${c.label}: ${level}% del plan gratuito (${payload.usedMb} de ${payload.limitMb} MB).`);
+    }
+  }
+  return { dbMb: Math.round(db / 1048576), imagesMb: Math.round(images.bytes / 1048576), alerts };
 }
 
 /** Datos para /api/health (sin datos personales). */

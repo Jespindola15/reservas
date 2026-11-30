@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import { fmtDateTime } from "@/lib/format";
-import Link from "next/link";
+import Link from "@/components/Link";
 import { redirect } from "next/navigation";
 import { ActionForm } from "@/components/ActionForm";
 import { PlayerShell } from "@/components/player/PlayerShell";

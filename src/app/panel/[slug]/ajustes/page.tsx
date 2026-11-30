@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { ActionForm } from "@/components/ActionForm";
+import { reminderChoice } from "@/modules/notifications/processor";
 import ui from "@/components/ui.module.css";
 import { requireTenantPage } from "@/lib/auth/page";
 import { getTenantSettings } from "@/modules/tenant/settings";
@@ -75,7 +76,8 @@ export default async function SettingsPage({ params }: { params: Promise<{ slug:
             <legend className={ui.label}>A los jugadores</legend>
             <div className={ui.stackSm}>
               <label className={ui.checkbox}><input type="checkbox" name="notifyPlayers" defaultChecked={s.notifyPlayers} />Solicitud recibida, datos para transferir, pago aprobado o rechazado, confirmación, cambios y cancelaciones</label>
-              <label className={ui.checkbox}><input type="checkbox" name="reminders" defaultChecked={s.reminderHoursBefore > 0} />Recordatorios 24 h y 2 h antes del turno (solo reservas confirmadas)</label>
+              <label className={ui.checkbox}><input type="checkbox" name="reminder24" defaultChecked={reminderChoice(s.reminderHoursBefore).h24} />Recordatorio 24 h antes del turno (solo reservas confirmadas)</label>
+              <label className={ui.checkbox}><input type="checkbox" name="reminder2" defaultChecked={reminderChoice(s.reminderHoursBefore).h2} />Recordatorio 2 h antes del turno <span className={ui.faint}>(opcional: cada email cuenta para el cupo diario gratuito)</span></label>
             </div>
           </fieldset>
           <fieldset className={ui.fieldset} style={{ marginTop: "0.9rem" }}>

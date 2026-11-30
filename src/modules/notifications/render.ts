@@ -162,6 +162,9 @@ export async function renderNotification(tx: Tx, n: RenderInput, now: Date): Pro
         return { send: true, content: layout({ preheader: `Nuevo complejo: ${t.name}`, title: "Nuevo complejo registrado", intro: `Se dio de alta ${t.name} en TURNUP.`, rows: [["Complejo", t.name], ["Dirección web", `/${t.slug}`], ...(t.city ? ([["Ciudad", t.city]] as [string, string][]) : []), ["Alta", fmtDateTime(t.createdAt)]], cta: { label: "Ver complejo", url: `${appUrl()}/admin/complejos/${n.tenantId}` }, footer }) };
       }
       case "admin_quota_warning":
+        if (typeof p.resource === "string") {
+          return { send: true, content: layout({ preheader: `Consumo: ${String(p.label)}`, title: `${String(p.label)}: ${Number(p.level) || 70}% del plan gratuito`, intro: "Al llegar al 100 % el proveedor puede bloquear escrituras o suspender el servicio. Revisá el consumo y decidí si liberar espacio o cambiar de plan.", rows: [["Usado", `${Number(p.usedMb) || 0} MB de ${Number(p.limitMb) || 0} MB`], ["Fecha", fmtDate(now)]], cta: { label: "Ver sistema", url: `${appUrl()}/admin/sistema` }, footer }) };
+        }
         return { send: true, content: layout({ preheader: "Cupo diario de emails", title: `Se usó el ${Number(p.level) || 80}% del cupo diario de emails`, intro: "Los recordatorios y bienvenidas dejan de salir antes de agotar el cupo; contraseñas, verificaciones y confirmaciones tienen lugar reservado. Lo que no salga hoy se aplaza al día siguiente.", rows: [["Usados hoy", `${Number(p.used) || 0} de ${Number(p.limit) || 0}`], ["Fecha", fmtDate(now)]], cta: { label: "Ver correos", url: `${appUrl()}/admin/correos` }, footer }) };
       case "admin_email_failures":
         return {

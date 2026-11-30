@@ -1,6 +1,6 @@
 "use client";
 
-import Link from "next/link";
+import Link from "@/components/Link";
 import { usePathname } from "next/navigation";
 import { CalendarDays, Compass, Home, User } from "lucide-react";
 import styles from "./player.module.css";

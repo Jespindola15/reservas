@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import type { Metadata } from "next";
-import Link from "next/link";
+import Link from "@/components/Link";
 import { notFound } from "next/navigation";
 import { SettleBalance } from "@/components/payments/SettleBalance";
 import { Icon } from "@/components/shell/icons";

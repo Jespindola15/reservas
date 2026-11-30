@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import { ACTION_FILTERS, ACTOR_LABEL, ENTITY_LABEL, actionLabel } from "@/lib/audit-labels";
 import { fmtDate, fmtDateTime, fmtMoney } from "@/lib/format";
-import Link from "next/link";
+import Link from "@/components/Link";
 import ui from "@/components/ui.module.css";
 import { requireSuperadminPage } from "@/lib/auth/dal";
 import { isAppError } from "@/lib/errors";

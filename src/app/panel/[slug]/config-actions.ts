@@ -263,7 +263,8 @@ export async function updateSettingsAction(slug: string, _p: ActionResult, fd: F
         notifyOwner: fd.get("notifyOwner") === "on",
         ownerNotificationEmail: String(fd.get("ownerNotificationEmail") ?? ""),
         // Recordatorios fijos de 24 h y 2 h: el ajuste solo los prende o apaga (0 = apagados).
-        reminderHoursBefore: fd.get("reminders") === "on" ? 24 : 0,
+        // 1 = 24 h, 2 = 2 h, 3 = ambos, 0 = ninguno (ver reminderChoice).
+        reminderHoursBefore: (fd.get("reminder24") === "on" ? 1 : 0) + (fd.get("reminder2") === "on" ? 2 : 0),
         digestEnabled: fd.get("digestEnabled") === "on",
         digestHour: num("digestHour"),
         // Se envía la lista de avisos ACTIVOS; se guardan los apagados.

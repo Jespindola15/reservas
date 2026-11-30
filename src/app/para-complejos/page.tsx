@@ -1,4 +1,4 @@
-import Link from "next/link";
+import Link from "@/components/Link";
 import { TopBar } from "@/components/TopBar";
 import ui from "@/components/ui.module.css";
 import styles from "../home.module.css";

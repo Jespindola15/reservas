@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import Link from "next/link";
+import Link from "@/components/Link";
 import { CalendarPlus, Search } from "lucide-react";
 import { StatusBadge } from "@/components/status/StatusBadge";
 import { ComplexCard, SPORT_LABEL } from "@/components/player/ComplexCard";

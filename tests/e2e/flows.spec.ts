@@ -768,8 +768,8 @@ test("transferencia: el dueño configura cobros, el jugador reserva e informa, e
   await player.getByRole("button", { name: "Sí, ya transferí" }).click();
   await expect(player.getByText(/Informaste la transferencia\. El complejo la está verificando/)).toBeVisible();
   await player.close();
-  // Sin recargar: el sondeo liviano (cada minuto, pestaña visible) detecta el cambio.
-  await page.clock.runFor(61_000);
+  // Sin recargar: el sondeo liviano (cada 3 minutos desde V2-J, pestaña visible) detecta el cambio.
+  await page.clock.runFor(181_000);
   await expect(page.getByText("1 transferencia por verificar.")).toBeVisible({ timeout: 15_000 });
 
   await page.goto("/panel/complejo-deportivo-sur/transferencias");

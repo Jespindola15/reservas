@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import { fmtDateTime } from "@/lib/format";
 import { actionLabel } from "@/lib/audit-labels";
-import Link from "next/link";
+import Link from "@/components/Link";
 import { notFound } from "next/navigation";
 import { ActionForm } from "@/components/ActionForm";
 import { EditPanel } from "@/components/EditPanel";

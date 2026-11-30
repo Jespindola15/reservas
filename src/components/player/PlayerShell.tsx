@@ -1,4 +1,4 @@
-import Link from "next/link";
+import Link from "@/components/Link";
 import { Bell } from "lucide-react";
 import { Brand } from "@/components/Brand";
 import type { AuthUser } from "@/modules/access/authorize";

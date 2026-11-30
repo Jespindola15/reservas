@@ -1,4 +1,4 @@
-import Link from "next/link";
+import Link from "@/components/Link";
 import ui from "@/components/ui.module.css";
 import { WhatsAppButton } from "./WhatsAppButton";
 import styles from "./composer.module.css";
