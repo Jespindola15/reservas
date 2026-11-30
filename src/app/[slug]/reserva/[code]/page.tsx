@@ -12,6 +12,7 @@ import { getPublicBooking } from "@/modules/booking/public-access";
 import { formatLocalDateTime, formatLocalTime } from "@/modules/booking/time";
 import { SPORT_LABEL } from "@/modules/courts/service";
 import { ForgetPending } from "@/components/transfer/ForgetPending";
+import { LiveRefresh } from "@/components/player/LiveRefresh";
 import { TransferPanel } from "@/components/transfer/TransferPanel";
 import { countryForTenant, whatsappLink } from "@/lib/contact/whatsapp";
 import { cancelOwnBookingAction, reportTransferAction } from "./actions";
@@ -65,6 +66,7 @@ export default async function TrackingPage({ params, searchParams }: { params: P
             <section className={`${ui.card} ${styles.transferScreen}`} aria-labelledby="t">
               <p className={ui.eyebrow}>{view.tenant.name}</p>
               <h1 id="t">{view.paymentStatus === "TRANSFER_REPORTED" ? "Estamos esperando que el complejo verifique tu pago" : "Completá la transferencia"}</h1>
+              <LiveRefresh live={view.live} updatedLabel={`a las ${formatLocalTime(view.serverNow, view.tenant.timezone)}`} />
               <dl className={styles.dl} aria-label="Resumen de la reserva">
                 <dt>Código</dt><dd><span className={styles.code}>{view.code}</span></dd>
                 <dt>Turno</dt><dd>{formatLocalDateTime(view.startsAt, view.tenant.timezone)} a {formatLocalTime(view.endsAt, view.tenant.timezone)} hs</dd>
@@ -115,6 +117,7 @@ export default async function TrackingPage({ params, searchParams }: { params: P
                 </span>
                 <span className={styles.code}>{view.code}</span>
               </div>
+              <LiveRefresh live={view.live} updatedLabel={`a las ${formatLocalTime(view.serverNow, view.tenant.timezone)}`} />
               {cancelada && view.status === "CANCELLED" ? <p role="status" className={`${ui.alert} ${ui.alertOk}`}>Tu reserva fue cancelada. El turno quedó libre.</p> : null}
               <p>{view.status === "PENDING" && PAYMENT[view.paymentStatus ?? ""] ? PAYMENT[view.paymentStatus ?? ""]!.text : STATUS[view.status]?.text}</p>
               {view.status === "CONFIRMED" && view.paymentStatus === "VERIFIED" ? <p className={ui.faint}>El complejo verificó tu transferencia.</p> : null}
@@ -156,6 +159,8 @@ export default async function TrackingPage({ params, searchParams }: { params: P
                 <dt>Cancha</dt><dd>{view.court.name} · {SPORT_LABEL[view.court.sport]}</dd>
                 <dt>Turno</dt><dd>{formatLocalDateTime(view.startsAt, view.tenant.timezone)} a {formatLocalTime(view.endsAt, view.tenant.timezone)}</dd>
                 <dt>Precio</dt><dd>{formatMoney(view.priceAmount, view.currency)}</dd>
+                {view.paid > 0 ? (<><dt>Abonado</dt><dd>{formatMoney(view.priceAmount !== null ? Math.min(view.paid, view.priceAmount) : view.paid, view.currency)}{view.fullyPaid ? <span className={ui.faint}> · pagado en su totalidad</span> : null}</dd></>) : null}
+                {view.balanceDue !== null && view.balanceDue > 0 && view.paid > 0 ? (<><dt>Saldo</dt><dd>{formatMoney(view.balanceDue, view.currency)} <span className={ui.faint}>a pagar en el complejo</span></dd></>) : null}
                 {view.amountDue ? (<><dt>{view.amountDue === view.priceAmount ? "A transferir" : "Seña a transferir"}</dt><dd>{formatMoney(view.amountDue, view.currency)}{view.priceAmount !== null && view.amountDue < view.priceAmount ? <span className={ui.faint}> · saldo {formatMoney(view.priceAmount - view.amountDue, view.currency)} en el complejo</span> : null}</dd></>) : null}
                 {view.expiresAt && !view.transfer ? (<><dt>Aprobación</dt><dd>Si no se confirma antes de {formatLocalDateTime(view.expiresAt, view.tenant.timezone)}, el turno se libera.</dd></>) : null}
                 {view.tenant.address ? (<><dt>Dirección</dt><dd>{view.tenant.address}</dd></>) : null}

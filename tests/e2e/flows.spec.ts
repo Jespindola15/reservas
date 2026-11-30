@@ -431,7 +431,10 @@ test("dueño: turno fijo semanal con revisión de fechas y pago registrado a man
   await page.getByRole("link", { name: /Los Jueves FC/ }).first().click();
   await expect(page.getByRole("heading", { name: "Pagos y señas" })).toBeVisible();
   await expect(page.getByText("Se repite cada semana")).toBeVisible();
-  await expect(page.getByRole("link", { name: "WhatsApp" })).toHaveAttribute("href", /^https:\/\/wa\.me\/5491144445555\?text=/);
+  // V2-D: el botón abre el redactor de WhatsApp (vista previa, edición y copia) en lugar de ir directo a wa.me.
+  await page.getByRole("button", { name: /^Preparar mensaje de WhatsApp para Los Jueves FC/ }).click();
+  await expect(page.getByRole("link", { name: "Abrir WhatsApp" })).toHaveAttribute("href", /^https:\/\/wa\.me\/5491144445555\?text=/);
+  await page.getByRole("dialog", { name: /^Mensaje para Los Jueves FC/ }).getByRole("button", { name: "Cerrar" }).click();
   // V2-C: con saldo exigible, el detalle prioriza "Marcar como totalmente pagado" y el pago
   // parcial queda en un desplegable (cambio intencional, ver docs/V2_ETAPA_C.md).
   await page.getByText("Registrar otro pago (seña, pago parcial o devolución)").click();
@@ -887,4 +890,63 @@ test("V2-C: marcar como totalmente pagado registra solo el saldo; navegación ce
   await page.goto("/panel/futbol-norte/finanzas?periodo=rango&desde=2020-01-01&hasta=2020-01-31");
   await expect(page.getByRole("heading", { name: "Actividad según fecha del turno" })).toBeVisible();
   await expect(page.getByRole("heading", { name: "Cobros según fecha de pago" })).toBeVisible();
+});
+
+test("V2-D: WhatsApp con vista previa, edición y enlace privado; el jugador ve lo abonado y actualiza", async ({ page, request, browser, context }) => {
+  await context.grantPermissions(["clipboard-read", "clipboard-write"]);
+  const { res, json } = await apiBook(request, "futbol-norte", 0, 6);
+  expect(res.status()).toBe(201);
+  await login(page, "duenio@futbol-norte.example.com", OWNER_PW);
+  await page.waitForURL("**/panel/futbol-norte");
+  await page.goto(`/panel/futbol-norte/reservas?q=${json.code}`);
+  await page.getByRole("table").getByRole("link").first().click();
+  await expect(page.getByRole("heading", { name: "Pagos y señas" })).toBeVisible();
+  await page.getByRole("button", { name: "Confirmar" }).click();
+  await expect(page.getByText("Reserva confirmada.")).toBeVisible();
+
+  await page.getByRole("button", { name: /^Preparar mensaje de WhatsApp para Persona 6/ }).click();
+  const dlg = page.getByRole("dialog", { name: /^Mensaje para Persona 6/ });
+  await expect(dlg.getByText(/TURNUP no envía mensajes/)).toBeVisible();
+  await expect(dlg.getByRole("radio", { name: "Confirmación" })).toHaveAttribute("aria-checked", "true");
+  const box = dlg.getByLabel(/^Mensaje/);
+  const text = await box.inputValue();
+  expect(text).toMatch(/^¡Hola, Persona! Tu reserva en .+ está confirmada\./);
+  const link = text.match(/https?:\/\/\S+\/futbol-norte\/reserva\/[A-Z0-9]{8}\?t=[A-Za-z0-9_-]{43}/)![0];
+  expect(link).toContain(json.code);
+  // El enlace de wa.me lleva el número normalizado y el texto exacto (acentos y saltos de línea codificados)
+  const open = dlg.getByRole("link", { name: "Abrir WhatsApp" });
+  expect(decodeURIComponent((await open.getAttribute("href"))!.split("?text=")[1]!)).toBe(text);
+  await expect(open).toHaveAttribute("href", /^https:\/\/wa\.me\/5491144440006\?text=/);
+  await expect(open).toHaveAttribute("target", "_blank");
+  await expect(open).toHaveAttribute("rel", /noopener/);
+  // Edición puntual, restaurar y otro tipo de mensaje
+  await box.fill(`${text}\n¿Traés pelota? ⚽`);
+  await expect(dlg.getByText("(editado)")).toBeVisible();
+  expect(decodeURIComponent((await open.getAttribute("href"))!.split("?text=")[1]!)).toContain("¿Traés pelota? ⚽");
+  await dlg.getByRole("button", { name: "Restaurar texto" }).click();
+  await expect(box).toHaveValue(text);
+  await dlg.getByRole("radio", { name: "Recordatorio del turno" }).click();
+  await expect(box).toHaveValue(/Te esperamos .* a las \d\d:\d\d/);
+  await dlg.getByRole("button", { name: "Copiar mensaje" }).click();
+  await expect(dlg.getByRole("status").filter({ hasText: /copiado|seleccionado/ })).toBeVisible();
+  await dlg.getByRole("button", { name: "Cerrar" }).click();
+
+  // El jugador abre el enlace del mensaje sin sesión
+  const player = await browser.newPage();
+  await player.goto(link);
+  await expect(player.getByRole("heading", { name: "Hola, Persona" })).toBeVisible();
+  await expect(player.getByText("Confirmada", { exact: true })).toBeVisible();
+  await expect(player.getByText("Abonado")).toHaveCount(0);
+  await expect(player.getByText(/^Actualizado a las \d\d:\d\d$/)).toBeVisible();
+
+  // El complejo registra una seña: el jugador la ve al actualizar (sin recargar la página)
+  await page.getByText("Registrar otro pago (seña, pago parcial o devolución)").click();
+  await page.getByLabel("Importe ($)").fill("10000");
+  await page.getByRole("button", { name: "Registrar", exact: true }).click();
+  await expect(page.getByText("Pago registrado.")).toBeVisible();
+  await player.getByRole("button", { name: "Actualizar" }).click();
+  await expect(player.getByText("Abonado")).toBeVisible();
+  await expect(player.getByText("$ 10.000", { exact: false }).first()).toBeVisible();
+  await expect(player.getByText("a pagar en el complejo")).toBeVisible();
+  await player.close();
 });

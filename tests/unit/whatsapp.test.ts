@@ -68,3 +68,23 @@ describe("WhatsApp: enlace", () => {
     expect(whatsappLink("15 400-1234", "Hola")).toBeNull();
   });
 });
+
+describe("WhatsApp: texto copiado del celular (V2 etapa D)", () => {
+  it("dígitos de ancho completo y marcas invisibles de dirección se normalizan", () => {
+    expect(whatsappNumber("１１ ５５５５ １２３４")).toBe("5491155551234");
+    expect(whatsappNumber("‭+1 415 555 1234‬")).toBe("14155551234");
+    expect(whatsappNumber("⁦+598 94 123 456⁩")).toBe("59894123456");
+    expect(whatsappNumber("+54 9 11 5555-1234\n")).toBe("5491155551234");
+  });
+  it("dos números juntos, un enlace o un prefijo tel: no se adivinan", () => {
+    expect(whatsappNumber("11 5555 1234 / 11 4444 3333")).toBeNull();
+    expect(whatsappNumber("wa.me/5491155551234")).toBeNull();
+    expect(whatsappNumber("tel:+5491155551234")).toBeNull();
+  });
+  it("el texto codifica acentos, emojis, saltos de línea y símbolos de URL", () => {
+    const url = whatsappLink("+54 9 11 5555-1234", "¡Hola, Ñandú! ⚽\nTotal: $ 40.000 & más?#")!;
+    expect(url.startsWith("https://wa.me/5491155551234?text=")).toBe(true);
+    expect(decodeURIComponent(url.split("?text=")[1]!)).toBe("¡Hola, Ñandú! ⚽\nTotal: $ 40.000 & más?#");
+    expect(url.split("?text=")[1]).not.toMatch(/[\n#& ?]/);
+  });
+});

@@ -7,7 +7,7 @@ import { ActionForm } from "@/components/ActionForm";
 import { Icon } from "@/components/shell/icons";
 import { SettleBalance } from "@/components/payments/SettleBalance";
 import { BookingStates } from "@/components/status/BookingStates";
-import { countryForTenant, whatsappLink } from "@/lib/contact/whatsapp";
+import { BookingWhatsApp } from "@/components/whatsapp/BookingWhatsApp";
 import { isAppError } from "@/lib/errors";
 import { getBookingPayments } from "@/modules/booking/payments";
 import { formatMoney } from "@/modules/booking/pricing";
@@ -525,7 +525,6 @@ async function QuickBooking({ slug, bookingId, closeHref, access }: {
   const state = operationalState(b, new Date());
   const tz = tenant.timezone;
   const m = (c: number | null) => formatMoney(c, b.currency);
-  const wa = whatsappLink(b.customerPhone, `Hola ${b.customerName.split(" ")[0]}, te escribimos de ${tenant.name} por tu turno del ${formatLocalDateTime(b.startsAt, tz)} (${b.court.name}).`, countryForTenant(tenant));
   return (
     <section className={`${ui.card} ${styles.quick}`} aria-labelledby="ficha" id="ficha-turno">
       <div className={ui.cardHeader}>
@@ -547,7 +546,7 @@ async function QuickBooking({ slug, bookingId, closeHref, access }: {
         {hasPermission(role, "payment.record") && canSettle(money) ? (
           <SettleBalance action={settleBalanceAction.bind(null, slug, b.id)} due={money.due!} currency={b.currency} customerName={b.customerName} idempotencyKey={randomUUID()} />
         ) : null}
-        {wa ? <a className={`${ui.button} ${ui.buttonSecondary}`} href={wa} target="_blank" rel="noopener noreferrer"><Icon name="chat" />WhatsApp</a> : null}
+        <BookingWhatsApp ctx={ctx} tenant={tenant} bookingId={b.id} />
         <Link className={`${ui.button} ${ui.buttonSecondary}`} href={`/panel/${slug}/reservas/${b.id}`}>Abrir detalle<Icon name="chevron" size={16} /></Link>
       </div>
       <p className={ui.faint}>Para reprogramar o cancelar, abrí el detalle{hasPermission(role, "booking.manage") ? " o arrastrá el turno en la grilla" : ""}.</p>

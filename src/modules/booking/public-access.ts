@@ -2,6 +2,7 @@ import { createHmac, timingSafeEqual } from "node:crypto";
 import { audit, type Actor } from "@/lib/audit";
 import { withTenant } from "@/lib/db/tenant-context";
 import { getEnv } from "@/lib/env";
+import { appBaseUrl } from "@/lib/public-url";
 import { AppError } from "@/lib/errors";
 import { readTransferSnapshot } from "@/modules/payments/transfers";
 import { publicTransferInfo } from "@/modules/payments/public";
@@ -9,6 +10,8 @@ import { reportTransferInTx } from "@/modules/payments/transfers";
 import { publicTenantContext } from "@/modules/tenant/public";
 import { enqueueBookingEvent } from "@/modules/notifications/outbox";
 import { mapDbError } from "./service";
+import { paidTotalsByBooking } from "./payments";
+import { financialState, NO_PAYMENTS } from "./states";
 
 /**
  * Acceso del JUGADOR a su reserva sin cuenta.
@@ -38,6 +41,14 @@ function tokenMatches(bookingId: string, token: string): boolean {
 
 export function trackingPath(slug: string, code: string, bookingId: string) {
   return `/${slug}/reserva/${code}?t=${bookingAccessToken(bookingId)}`;
+}
+
+/**
+ * Enlace privado ABSOLUTO de la reserva: el mismo que va en los correos y en los mensajes de
+ * WhatsApp. Un único armado para que nunca haya dos enlaces distintos para la misma reserva.
+ */
+export function trackingUrl(slug: string, code: string, bookingId: string) {
+  return `${appBaseUrl()}${trackingPath(slug, code, bookingId)}`;
 }
 
 async function loadByCode(slug: string, code: string, token: string) {
@@ -81,6 +92,9 @@ export async function getPublicBooking(slug: string, code: string, token: string
   const expired = b.status === "EXPIRED" || (b.status === "PENDING" && b.expiresAt !== null && b.expiresAt <= now);
   const deadline = new Date(b.startsAt.getTime() - b.tenant.publicCancellationMinutes * 60_000);
   const active = !expired && (b.status === "PENDING" || b.status === "CONFIRMED");
+  // Pagos registrados por el complejo (V2 etapa D): el jugador ve cuánto abonó y cuánto le queda.
+  const totals = (await withTenant(ctx, (tx) => paidTotalsByBooking(tx, ctx.tenantId, [b.id]))).get(b.id) ?? NO_PAYMENTS;
+  const fin = financialState(b.priceAmount, totals, b.status);
   return {
     code: b.code,
     status: expired ? ("EXPIRED" as const) : b.status,
@@ -97,6 +111,13 @@ export async function getPublicBooking(slug: string, code: string, token: string
     canCancel: active && now < deadline,
     paymentStatus: b.paymentStatus,
     amountDue: b.amountDue,
+    /** Neto registrado por el complejo (señas + pagos − devoluciones). */
+    paid: fin.paid,
+    /** Saldo por pagar en el complejo; null si no corresponde (sin precio o reserva no confirmada). */
+    balanceDue: fin.enforceable ? fin.due : null,
+    fullyPaid: fin.key === "PAID",
+    /** El estado puede cambiar todavía (vale la pena actualizar la página). */
+    live: (!expired && b.status === "PENDING") || (b.status === "CONFIRMED" && b.endsAt > now),
     transferReportedAt: b.transferReportedAt,
     /** Hora del servidor al armar la vista: el contador del jugador no depende de su reloj. */
     serverNow: now,

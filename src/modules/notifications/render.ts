@@ -2,7 +2,7 @@ import type { Tx } from "@/lib/db/tenant-context";
 import { getEnv } from "@/lib/env";
 import { fmtDate, fmtDateTime, fmtMoney, fmtTime, fmtWeekdayDate } from "@/lib/format";
 import { unseal } from "@/lib/security/sealed";
-import { trackingPath } from "@/modules/booking/public-access";
+import { trackingUrl } from "@/modules/booking/public-access";
 import { INCIDENT_LABEL, readTransferSnapshot } from "@/modules/payments/transfers";
 import { OWNER_KINDS, OWNER_MUTABLE_KINDS, PLAYER_KINDS } from "./outbox";
 import { layout, type EmailContent, type Tone } from "./templates";
@@ -290,7 +290,7 @@ export async function renderNotification(tx: Tx, n: RenderInput, now: Date): Pro
     ...(b.amountDue === null && b.priceAmount !== null ? ([["Pago", "En el complejo"]] as [string, string][]) : []),
     ["Estado", status.label],
   ];
-  const tracking = `${appUrl()}${trackingPath(tenant.slug, b.code, b.id)}`;
+  const tracking = trackingUrl(tenant.slug, b.code, b.id);
   const misTurnos = `${appUrl()}/mis-turnos`;
   // Con cuenta: Mis turnos primero. Invitado: el enlace privado (Mis turnos requiere cuenta).
   const ctas = b.playerUserId

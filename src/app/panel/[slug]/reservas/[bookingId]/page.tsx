@@ -10,7 +10,7 @@ import { isAppError } from "@/lib/errors";
 import { hasPermission } from "@/modules/access/authorize";
 import { getBookingDetail } from "@/modules/booking/admin-queries";
 import { getBookingPayments, KIND_LABEL, METHOD_LABEL, PAYMENT_METHODS } from "@/modules/booking/payments";
-import { countryForTenant, whatsappLink } from "@/lib/contact/whatsapp";
+import { BookingWhatsApp } from "@/components/whatsapp/BookingWhatsApp";
 import { SettleBalance } from "@/components/payments/SettleBalance";
 import { BookingStates } from "@/components/status/BookingStates";
 import { canSettle, financialState, operationalState } from "@/modules/booking/states";
@@ -72,11 +72,6 @@ export default async function BookingDetailPage({ params, searchParams }: { para
   const state = operationalState(b, now);
   const canPay = hasPermission(role, "payment.record");
   const canVoid = hasPermission(role, "payment.void");
-  const wa = whatsappLink(
-    b.customerPhone,
-    `Hola ${b.customerName.split(" ")[0]}, te escribimos de ${tenant.name} por tu turno del ${local.setLocale("es-AR").toFormat("cccc d/LL 'a las' HH:mm")} (${b.court.name}).`,
-    countryForTenant(tenant),
-  );
   const hidden = (
     <>
       <input type="hidden" name="bookingId" value={b.id} />
@@ -199,7 +194,7 @@ export default async function BookingDetailPage({ params, searchParams }: { para
               <dt>Reservas totales</dt><dd>{b.customer._count.bookings}</dd>
             </dl>
             <div className={ui.row}>
-              {wa ? <a href={wa} target="_blank" rel="noopener noreferrer" className={`${ui.button} ${ui.buttonSmall}`}>WhatsApp</a> : null}
+              <BookingWhatsApp ctx={ctx} tenant={tenant} bookingId={b.id} small now={now} />
               <Link href={`/panel/${slug}/clientes/${b.customer.id}`} className={`${ui.button} ${ui.buttonSecondary} ${ui.buttonSmall}`}>Ver ficha del cliente</Link>
             </div>
           </section>

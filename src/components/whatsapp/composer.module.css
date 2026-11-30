@@ -1,0 +1,5 @@
+.kinds { margin: var(--sp-3) 0; }
+.text { min-height: 168px; font-size: var(--fs-md); line-height: 1.45; }
+.meta { display: flex; justify-content: space-between; align-items: center; gap: var(--sp-3); }
+.link { background: none; border: 0; padding: 0; color: var(--lime); font: inherit; font-size: var(--fs-sm); cursor: pointer; text-decoration: underline; min-height: 32px; }
+.note { margin: var(--sp-2) 0 0; }

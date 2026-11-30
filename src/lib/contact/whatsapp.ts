@@ -45,7 +45,13 @@ function argentinaMobile(national: string): string | null {
 
 export function parsePhone(raw: string | null | undefined, country: PhoneCountry | null = "AR"): PhoneParse {
   // Un interno ("int. 22", "ext 5") no forma parte del número de WhatsApp.
-  const text = (raw ?? "").trim().replace(/\s*(ext|int|interno)\.?\s*\d+\s*$/i, "");
+  // NFKC convierte dígitos de ancho completo ("１１") en dígitos comunes; se quitan las marcas
+  // invisibles de dirección que agregan los contactos copiados del celular (V2 etapa D).
+  const text = (raw ?? "")
+    .normalize("NFKC")
+    .replace(/[\u200b-\u200f\u202a-\u202e\u2066-\u2069\ufeff]/g, "")
+    .trim()
+    .replace(/\s*(ext|int|interno)\.?\s*\d+\s*$/i, "");
   if (!text) return { ok: false, reason: "empty" };
   if (/[a-zA-Z]/.test(text)) return { ok: false, reason: "invalid" };
   const explicit = /^(\+|00)/.test(text.replace(/[\s()-]/g, ""));
