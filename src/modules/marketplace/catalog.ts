@@ -110,20 +110,23 @@ export function catalogCities(all: CatalogEntry[]): string[] {
  * Disponibilidad para una fecha: cuenta turnos libres de 60/90 min por complejo usando la
  * MISMA lógica que la reserva. Se limita a los primeros `max` resultados para no cargar la base.
  */
-export async function availabilityForDate(entries: CatalogEntry[], date: string, max = 24, now: Date = new Date()) {
+export async function availabilityForDate(entries: Pick<CatalogEntry, "id">[], date: string, max = 24, now: Date = new Date()) {
   const result = new Map<string, number>();
-  for (const e of entries.slice(0, max)) {
-    let free = 0;
+  const free = async (e: Pick<CatalogEntry, "id">) => {
+    let n = 0;
     for (const durationMinutes of [60, 90]) {
       try {
         const day = await getDayAvailability({ tenantId: e.id, userId: null }, { operatingDate: date, durationMinutes }, { now });
-        free += day.courts.reduce((acc, c) => acc + c.slots.filter((s) => s.available).length, 0);
+        n += day.courts.reduce((acc, c) => acc + c.slots.filter((s) => s.available).length, 0);
       } catch {
         // fecha fuera de rango o complejo sin esa duración: no suma
       }
     }
-    result.set(e.id, free);
-  }
+    result.set(e.id, n);
+  };
+  // De a 3 complejos a la vez: el mismo tamaño que el pool de conexiones por instancia (DB_POOL_MAX).
+  const list = entries.slice(0, max);
+  for (let i = 0; i < list.length; i += 3) await Promise.all(list.slice(i, i + 3).map(free));
   return result;
 }
 

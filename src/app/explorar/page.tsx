@@ -5,8 +5,8 @@ import styles from "@/components/player/player.module.css";
 import ui from "@/components/ui.module.css";
 import { getCurrentUser } from "@/lib/auth/dal";
 import { todayIn } from "@/modules/booking/time";
-import { cachedCatalog } from "@/modules/marketplace/cached";
-import { availabilityForDate, catalogCities, catalogFilterSchema, filterCatalog, SPORT_GROUP_LABEL, SPORT_GROUPS } from "@/modules/marketplace/catalog";
+import { cachedAvailabilityForDate, cachedCatalog } from "@/modules/marketplace/cached";
+import { catalogCities, catalogFilterSchema, filterCatalog, SPORT_GROUP_LABEL, SPORT_GROUPS } from "@/modules/marketplace/catalog";
 import { listFavoriteTenantIds } from "@/modules/player/favorites";
 import { SERVICE_OPTIONS } from "@/modules/tenant/branding";
 import { NearMe } from "./NearMe";
@@ -29,7 +29,7 @@ export default async function ExplorePage({ searchParams }: { searchParams: Prom
   let results = filterCatalog(all, f);
   const today = todayIn("America/Argentina/Buenos_Aires");
   // Disponibilidad real para la fecha elegida (solo los primeros 24 resultados, para cuidar la base).
-  const avail = f.fecha && f.fecha >= today ? await availabilityForDate(results, f.fecha) : null;
+  const avail = f.fecha && f.fecha >= today ? await cachedAvailabilityForDate(results, f.fecha) : null;
   if (avail) results = results.filter((c) => !avail.has(c.id) || (avail.get(c.id) ?? 0) > 0);
   const cities = catalogCities(all);
   const qs = (patch: Record<string, string | undefined>) => {

@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
+import { ImageFileInput } from "@/components/ImageFileInput";
 import { ActionForm } from "@/components/ActionForm";
 import ui from "@/components/ui.module.css";
 import { requireTenantPage } from "@/lib/auth/page";
@@ -202,7 +203,7 @@ export default async function CourtPage({
           <section className={ui.card} aria-labelledby="imagenes">
             <div className={ui.cardHeader}>
               <h2 id="imagenes">Imágenes</h2>
-              <span className={ui.muted}>{court.images.length}/6 · JPG, PNG o WebP hasta 1,5 MB</span>
+              <span className={ui.muted}>{court.images.length}/6 · JPG, PNG o WebP (las fotos grandes se achican solas)</span>
             </div>
             {court.images.length ? (
               <div className={styles.images}>
@@ -223,7 +224,7 @@ export default async function CourtPage({
             ) : null}
             {court.images.length < 6 ? (
               <ActionForm action={uploadCourtImageAction.bind(null, slug, court.id)} submitLabel="Subir imagen" pendingLabel="Subiendo…" variant="secondary" className={ui.stack} resetOnSuccess>
-                <input className={ui.input} type="file" name="image" accept="image/jpeg,image/png,image/webp" required style={{ marginTop: "0.75rem" }} />
+                <ImageFileInput style={{ marginTop: "0.75rem" }} ariaLabel="Imagen de la cancha" />
               </ActionForm>
             ) : null}
           </section>

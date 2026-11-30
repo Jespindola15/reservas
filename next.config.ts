@@ -21,8 +21,10 @@ const nextConfig: NextConfig = {
   // arriesgar una caché compartida entre complejos. Ver docs/ARQUITECTURA.md.
   poweredByHeader: false,
   experimental: {
-    // Subida de imágenes de canchas (máx. 1,5 MB validado en el servidor).
-    serverActions: { bodySizeLimit: "2mb" },
+    // Subida de imágenes: el servidor acepta hasta 4 MB (logo/portada/galería) y 1,5 MB (canchas);
+    // el navegador achica antes las fotos grandes. 4,5 MB en base64 ≈ 6 MB: el tope de un pedido a
+    // una función de Netlify (AWS Lambda). No subir más sin pasar a subida directa al almacenamiento.
+    serverActions: { bodySizeLimit: "4.5mb" },
   },
   serverExternalPackages: ["pg", "sharp"],
   async headers() {

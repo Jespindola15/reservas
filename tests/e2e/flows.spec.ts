@@ -1312,3 +1312,43 @@ test("V2-G: compartir disponibilidad real desde Calendario y Comunicaciones, sin
   expect(box!.x).toBeGreaterThanOrEqual(0);
   expect(box!.x + box!.width).toBeLessThanOrEqual(390.5);
 });
+
+// ---------------------------------------------------------------------------- V2 etapa I
+/** Foto "de celular": degradado con algo de ruido, JPEG de alta calidad (comprime como una foto real). */
+async function phonePhoto(w: number, h: number, noise: number, quality: number) {
+  const sharp = (await import("sharp")).default;
+  const raw = Buffer.alloc(w * h * 3);
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+    const o = (y * w + x) * 3;
+    const n = () => (Math.random() - 0.5) * noise;
+    raw[o] = Math.max(0, Math.min(255, (x / w) * 255 + n()));
+    raw[o + 1] = Math.max(0, Math.min(255, (y / h) * 255 + n()));
+    raw[o + 2] = Math.max(0, Math.min(255, 128 + n()));
+  }
+  return sharp(raw, { raw: { width: w, height: h, channels: 3 } }).jpeg({ quality }).toBuffer();
+}
+
+test("V2-I: fotos grandes de celular se suben (portada y cancha): el navegador las achica y el servidor las valida", async ({ page }) => {
+  test.setTimeout(90_000);
+  const cover = await phonePhoto(3000, 2250, 90, 97);
+  expect(cover.length).toBeGreaterThan(2 * 1024 * 1024); // antes: «Body exceeded 2mb limit»
+  await login(page, "duenio@deportivo-sur.example.com", OWNER_PW);
+  await page.waitForURL("**/panel/**");
+  await page.goto("/panel/complejo-deportivo-sur/pagina");
+  await page.getByLabel(/Archivo de imagen \(subir portada\)/).setInputFiles({ name: "foto.jpg", mimeType: "image/jpeg", buffer: cover });
+  await expect(page.getByText(/Imagen optimizada para subir \(\d+,?\.?\d* MB → /)).toBeVisible();
+  await page.getByRole("button", { name: "Subir portada", exact: true }).click();
+  await expect(page.getByAltText("Portada actual")).toBeVisible({ timeout: 20_000 });
+
+  // Cancha: el tope del servidor es 1,5 MB; una foto de ~3 MB igual entra
+  await page.goto("/panel/complejo-deportivo-sur/canchas");
+  await page.getByRole("main").getByRole("link").filter({ hasText: /Cancha|Fútbol|Pádel/ }).first().click();
+  const court = await phonePhoto(2250, 3000, 90, 97);
+  expect(court.length).toBeGreaterThan(1_572_864);
+  const before = await page.locator("main img").count();
+  await page.getByLabel("Imagen de la cancha").setInputFiles({ name: "cancha.jpg", mimeType: "image/jpeg", buffer: court });
+  await expect(page.getByText(/Imagen optimizada para subir/)).toBeVisible();
+  await page.getByRole("button", { name: "Subir imagen", exact: true }).click();
+  await expect(page.locator("main img")).toHaveCount(before + 1, { timeout: 20_000 });
+  await expect(page.getByText("La imagen debe ser JPG, PNG o WebP de hasta 1,5 MB.")).toHaveCount(0);
+});

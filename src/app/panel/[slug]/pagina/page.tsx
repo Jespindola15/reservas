@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import QRCode from "qrcode";
+import { ImageFileInput } from "@/components/ImageFileInput";
 import { ActionForm } from "@/components/ActionForm";
 import ui from "@/components/ui.module.css";
 import { requireTenantPage } from "@/lib/auth/page";
@@ -30,7 +31,7 @@ export default async function PublicPageSettings({ params }: { params: Promise<{
     <ActionForm action={uploadTenantAssetAction.bind(null, slug, kind)} submitLabel={label} pendingLabel="Subiendo…" variant="secondary" className={ui.stack} resetOnSuccess>
       <label className={ui.field}>
         <span className="sr-only">Archivo de imagen ({label.toLowerCase()})</span>
-        <input className={ui.input} type="file" name="image" accept="image/jpeg,image/png,image/webp" required />
+        <ImageFileInput />
         <span className={ui.hint}>{hint}</span>
       </label>
     </ActionForm>
