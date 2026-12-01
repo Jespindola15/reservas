@@ -326,6 +326,9 @@ async function createBookingAttempt(
         const isSeries = input.source === "MANUAL" && Boolean(input.seriesId);
         const slot = validateSlot(tenant, court, input.startsAt, input.durationMinutes, minLead, now, isSeries);
 
+        // Serializa por cancha las altas simultáneas: evita los deadlocks entre inserciones solapadas en la
+        // restricción de exclusión (la restricción sigue siendo la garantía; el candado solo ordena la cola).
+        await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${input.courtId}, 0))`;
         await expireOverdueInTenant(tx, ctx.tenantId);
 
         const customerId = await upsertCustomer(tx, ctx.tenantId, {

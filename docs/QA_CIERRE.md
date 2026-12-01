@@ -18,3 +18,9 @@
 - Perspectiva B (finanzas): por fecha `paid_at`; dinero realmente recibido ese día. Las dos perspectivas nunca se suman.
 - Excepciones: no-show y cancelación no generan deuda; reembolsos restan; anular un pago borra la fila (auditado). Importes en centavos.
 - «Marcar como totalmente pagado»: monto calculado en el servidor (FOR UPDATE, expectedDue, clave de idempotencia); un doble clic registra un solo pago.
+
+## Candado transaccional por cancha (segundo commit del candidato)
+- Hallazgo: con 100 pedidos solapados en una misma cancha, la restricción EXCLUDE genera deadlocks y el reintento de H-1 los repetía (la prueba tardaba 3 s o 56–165 s; sin reintento, ~27 s).
+- Cambio: `pg_advisory_xact_lock(hashtextextended(court_id, 0))` al inicio de la creación, tras validar el horario. Se libera solo al terminar la transacción. La restricción EXCLUDE y el reintento siguen activos; el candado solo ordena la cola.
+- Alcance (tests/integration/court-lock-scope.test.ts): serializa solo la MISMA cancha; no frena otra cancha ni otro complejo; funciona entre sesiones independientes; no bloquea reprogramaciones ni cancelaciones; no queda retenido tras crear o rechazar. Las series recurrentes crean turno por turno, cada uno en su transacción.
+- Resultado: la prueba de 100 pedidos pasa a 3 s estables y los deadlocks de PostgreSQL bajan a 0.
