@@ -24,3 +24,8 @@
 - Cambio: `pg_advisory_xact_lock(hashtextextended(court_id, 0))` al inicio de la creación, tras validar el horario. Se libera solo al terminar la transacción. La restricción EXCLUDE y el reintento siguen activos; el candado solo ordena la cola.
 - Alcance (tests/integration/court-lock-scope.test.ts): serializa solo la MISMA cancha; no frena otra cancha ni otro complejo; funciona entre sesiones independientes; no bloquea reprogramaciones ni cancelaciones; no queda retenido tras crear o rechazar. Las series recurrentes crean turno por turno, cada uno en su transacción.
 - Resultado: la prueba de 100 pedidos pasa a 3 s estables y los deadlocks de PostgreSQL bajan a 0.
+
+## send_notifications: aviso que desaparece durante el procesamiento (tercer commit)
+- Problema previo: los avisos se reclaman (SENDING) en una transacción y se actualizan por id en otra; si el aviso desaparecía en el medio (p. ej. se eliminaba su complejo), el `update` lanzaba P2025 y el resto del lote quedaba en SENDING hasta el rescate automático.
+- Cambio: los tres puntos (cierre, reintento y captura de error) usan `updateIfPresent` (`updateMany`): si no hay fila se registra la advertencia `notification.vanished` y el lote continúa. Cualquier otro error se propaga o se registra igual que antes.
+- Pruebas: tests/integration/notifications-vanish.test.ts (5; 4 fallan sin el cambio, la de control pasa en ambos casos).

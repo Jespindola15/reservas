@@ -114,12 +114,7 @@ export async function processNotifications(opts: { batchSize?: number; provider?
       }
       if (res.retryable && n.attempts < MAX_ATTEMPTS) {
         const wait = BACKOFF_MINUTES[Math.min(n.attempts - 1, BACKOFF_MINUTES.length - 1)]!;
-        await withSystem((tx) =>
-          tx.notification.update({
-            where: { id: n.id },
-            data: { status: "PENDING", lockedAt: null, lastError: res.error, nextAttemptAt: new Date(Date.now() + wait * 60_000) },
-          }),
-        );
+        await updateIfPresent(n.id, { status: "PENDING", lockedAt: null, lastError: res.error, nextAttemptAt: new Date(Date.now() + wait * 60_000) });
         stats.retried++;
       } else {
         await finish(n.id, { status: "FAILED", lastError: res.error });
@@ -131,13 +126,11 @@ export async function processNotifications(opts: { batchSize?: number; provider?
       // Error inesperado al armar/enviar: se trata como temporal.
       const err = sanitizeError(e instanceof Error ? e.message : String(e));
       const terminal = n.attempts >= MAX_ATTEMPTS;
-      await withSystem((tx) =>
-        tx.notification.update({
-          where: { id: n.id },
-          data: terminal
-            ? { status: "FAILED", lockedAt: null, lastError: err, payload: Prisma.DbNull }
-            : { status: "PENDING", lockedAt: null, lastError: err, nextAttemptAt: new Date(Date.now() + 5 * 60_000) },
-        }),
+      await updateIfPresent(
+        n.id,
+        terminal
+          ? { status: "FAILED", lockedAt: null, lastError: err, payload: Prisma.DbNull }
+          : { status: "PENDING", lockedAt: null, lastError: err, nextAttemptAt: new Date(Date.now() + 5 * 60_000) },
       );
       if (terminal) stats.failed++;
       else stats.retried++;
@@ -149,12 +142,16 @@ export async function processNotifications(opts: { batchSize?: number; provider?
 }
 
 async function finish(id: string, data: { status: "SENT" | "FAILED" | "SKIPPED"; lastError?: string; providerMessageId?: string; sentAt?: Date; provider?: string }) {
-  await withSystem((tx) =>
-    tx.notification.update({
-      where: { id },
-      data: { ...data, lockedAt: null, payload: Prisma.DbNull },
-    }),
-  );
+  await updateIfPresent(id, { ...data, lockedAt: null, payload: Prisma.DbNull });
+}
+
+/**
+ * Actualiza un aviso reclamado. Si desapareció mientras se procesaba (por ejemplo, se eliminó su complejo), no es un
+ * error del lote: se registra una advertencia y se sigue con el resto. Cualquier OTRO error se propaga igual que antes.
+ */
+async function updateIfPresent(id: string, data: Prisma.NotificationUncheckedUpdateManyInput) {
+  const r = await withSystem((tx) => tx.notification.updateMany({ where: { id }, data }));
+  if (r.count === 0) logger.warn("notification.vanished", { notificationId: id });
 }
 
 /** Vuelve a la cola sin contar el intento (aplazado por cupo). */
