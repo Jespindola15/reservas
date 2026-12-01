@@ -25,7 +25,7 @@ afterAll(async () => {
 });
 
 describe("exclusión en PostgreSQL con sesiones independientes (SQL directo, sin la app)", () => {
-  it("20 sesiones compitiendo por el mismo turno × 5 rondas: 1 inserción, 19 rechazos 23P01", async () => {
+  it("20 sesiones compitiendo por el mismo turno × 5 rondas: 1 inserción y 19 rechazos íntegros (23P01 o deadlock 40P01)", async () => {
     const cust = await createBooking(A.ctx, onlineInput(A.court.id, at(DAY, "09:00")), publicActor, opts);
     const customerId = (await owner.booking.findUniqueOrThrow({ where: { id: cust.booking.id } })).customerId;
     const clients = await Promise.all(Array.from({ length: 20 }, async () => { const c = new Client({ connectionString: process.env.MIGRATION_DATABASE_URL }); await c.connect(); return c; }));
@@ -54,8 +54,12 @@ describe("exclusión en PostgreSQL con sesiones independientes (SQL directo, sin
         await new Promise((r) => setTimeout(r, 30));
         go();
         const out = await Promise.all(jobs);
-        expect(out.filter((x) => x === "ok")).toHaveLength(1);
-        expect(out.filter((x) => x === "23P01")).toHaveLength(19);
+        // Con 20 sesiones reales compitiendo, PostgreSQL rechaza a las perdedoras con 23P01 (restricción de exclusión) o,
+        // si la carga del servidor provoca un deadlock entre inserciones solapadas, con 40P01 (la víctima no inserta nada).
+        // Ambas son rechazos íntegros: lo que se exige es UNA inserción, ningún duplicado y ningún otro tipo de error.
+        const histogram = JSON.stringify(out.reduce<Record<string, number>>((h, x) => ((h[x] = (h[x] ?? 0) + 1), h), {}));
+        expect(out.filter((x) => x === "ok"), `ronda ${round}: ${histogram}`).toHaveLength(1);
+        expect(out.filter((x) => x !== "ok" && x !== "23P01" && x !== "40P01"), `ronda ${round}: ${histogram}`).toHaveLength(0);
         expect(await owner.booking.count({ where: { courtId: A.court.id, startsAt: start } })).toBe(1);
       }
     } finally {
