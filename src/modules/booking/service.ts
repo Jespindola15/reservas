@@ -1,8 +1,9 @@
 import type { BookingSource, BookingStatus } from "@/generated/prisma/client";
 import { audit, type Actor } from "@/lib/audit";
-import { isExclusionViolation, isRaised, isUniqueViolation } from "@/lib/db/errors";
+import { isExclusionViolation, isRaised, isTransientTxConflict, isUniqueViolation } from "@/lib/db/errors";
 import { withTenant, type TenantContext, type Tx } from "@/lib/db/tenant-context";
 import { AppError } from "@/lib/errors";
+import { logger } from "@/lib/logger";
 import { notifyTenant } from "@/modules/inbox/service";
 import { amountDueFor, buildTransferSnapshot, loadTransferSettings, MAX_UNPAID_HOLDS, transferConfigured, type TransferSnapshot } from "@/modules/payments/transfers";
 import { enqueueBookingEvent } from "@/modules/notifications/outbox";
@@ -257,7 +258,36 @@ function priceFor(court: LoadedCourt, slot: Slot, durationMinutes: number) {
 
 export { MAX_UNPAID_HOLDS };
 
-export async function createBooking(
+
+/**
+ * Reintento acotado de la operación COMPLETA ante un conflicto transitorio de transacción
+ * (deadlock/serialización). PostgreSQL revirtió todo, así que repetir es seguro: la idempotencia
+ * devuelve la reserva ganadora si otra transacción ya la confirmó, y las notificaciones (outbox)
+ * viven dentro de la transacción, por lo que no se duplican. Si persiste, error recuperable 503;
+ * jamás se traduce a "turno ocupado": ese 409 solo sale de la restricción de exclusión.
+ */
+const TX_RETRY_MAX = 6;
+export async function withTransientRetry<T>(op: string, fn: () => Promise<T>, onExhausted?: () => Promise<void>): Promise<T> {
+  for (let attempt = 1; ; attempt++) {
+    try {
+      return await fn();
+    } catch (e) {
+      if (!isTransientTxConflict(e)) throw e;
+      if (attempt >= TX_RETRY_MAX) {
+        logger.warn("booking.tx_conflict_exhausted", { op, attempts: attempt });
+        // 409 solo si el turno está COMPROBADAMENTE ocupado ahora; si no, error recuperable (503).
+        await onExhausted?.().catch((err) => {
+          if (err instanceof AppError) throw err;
+        });
+        throw new AppError("TEMPORARILY_BUSY");
+      }
+      logger.info("booking.tx_conflict_retry", { op, attempt });
+      await new Promise((r) => setTimeout(r, 15 * attempt + Math.random() * 45 * attempt));
+    }
+  }
+}
+
+async function createBookingAttempt(
   ctx: TenantContext,
   input: CreateBookingInput,
   actor: Actor,
@@ -546,7 +576,7 @@ export async function changeBookingStatus(
 // Reprogramación (atómica: o se mueve completa o no cambia nada)
 // -----------------------------------------------------------------------------
 
-export async function rescheduleBooking(
+async function rescheduleBookingAttempt(
   ctx: TenantContext,
   input: { bookingId: string; startsAt: Date; durationMinutes: number; courtId?: string; expectedVersion: number },
   actor: Actor,
@@ -701,4 +731,25 @@ export async function deleteBlock(ctx: TenantContext, blockId: string, actor: Ac
       entityId: blockId,
     });
   });
+}
+
+export function createBooking(ctx: TenantContext, input: CreateBookingInput, actor: Actor, opts: Options = {}): Promise<CreateBookingResult> {
+  return withTransientRetry("createBooking", () => createBookingAttempt(ctx, input, actor, opts), async () => {
+    const end = new Date(input.startsAt.getTime() + input.durationMinutes * 60_000);
+    const rows = await withTenant(ctx, (tx) => tx.$queryRaw<{ x: number }[]>`
+      SELECT 1 AS x FROM court_allocations a LEFT JOIN bookings b ON b.id = a.booking_id
+       WHERE a.court_id = ${input.courtId}::uuid AND a.period && tstzrange(${input.startsAt}::timestamptz, ${end}::timestamptz, '[)')
+         AND (a.block_id IS NOT NULL OR NOT (b.status = 'PENDING' AND b.expires_at <= now()))
+       LIMIT 1`);
+    if (rows.length) throw new AppError("SLOT_UNAVAILABLE");
+  });
+}
+
+export function rescheduleBooking(
+  ctx: TenantContext,
+  input: { bookingId: string; startsAt: Date; durationMinutes: number; courtId?: string; expectedVersion: number },
+  actor: Actor,
+  opts: Options = {},
+): Promise<BookingSummary> {
+  return withTransientRetry("rescheduleBooking", () => rescheduleBookingAttempt(ctx, input, actor, opts));
 }
