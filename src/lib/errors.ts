@@ -51,6 +51,7 @@ export const ERROR_CATALOG = {
   EMAIL_NOT_RETRYABLE: { status: 400, message: "Este email llevaba un enlace secreto que ya se borró: no se puede reintentar. La persona puede pedirlo de nuevo." },
   EMAIL_RECIPIENT_NOT_ALLOWED: { status: 400, message: "La prueba solo puede ir a tu email o a una dirección autorizada en EMAIL_TEST_RECIPIENTS." },
   RATE_LIMITED: { status: 429, message: "Demasiados intentos. Esperá un momento y volvé a probar." },
+  TEMPORARILY_BUSY: { status: 503, message: "El sistema está atendiendo muchas solicitudes a la vez. Probá de nuevo en unos segundos." },
   INTERNAL: { status: 500, message: "Ocurrió un error inesperado. Intentá nuevamente." },
 } as const;
 

@@ -1,8 +1,9 @@
 import type { BookingSource, BookingStatus } from "@/generated/prisma/client";
 import { audit, type Actor } from "@/lib/audit";
-import { isExclusionViolation, isRaised, isUniqueViolation } from "@/lib/db/errors";
+import { isExclusionViolation, isRaised, isTransientTxConflict, isUniqueViolation } from "@/lib/db/errors";
 import { withTenant, type TenantContext, type Tx } from "@/lib/db/tenant-context";
 import { AppError } from "@/lib/errors";
+import { logger } from "@/lib/logger";
 import { notifyTenant } from "@/modules/inbox/service";
 import { amountDueFor, buildTransferSnapshot, loadTransferSettings, MAX_UNPAID_HOLDS, transferConfigured, type TransferSnapshot } from "@/modules/payments/transfers";
 import { enqueueBookingEvent } from "@/modules/notifications/outbox";
@@ -189,6 +190,17 @@ export async function loadExceptions(
   return rows.map((r) => ({ ...r, date: dbDateToString(r.date) }));
 }
 
+/**
+ * Bloquea la fila de la cancha (FOR SHARE) y verifica que siga activa. Se llama dentro de la transacción de
+ * reserva: si el archivado se confirmó antes, falla; si está en curso, el archivado espera a que esta
+ * transacción termine (y las reservas ya creadas se conservan). Cierra la carrera archivar vs. reservar.
+ */
+async function assertCourtActiveLocked(tx: Tx, tenantId: string, courtId: string) {
+  const rows = await tx.$queryRaw<{ is_active: boolean }[]>`
+    SELECT is_active FROM courts WHERE id = ${courtId}::uuid AND tenant_id = ${tenantId}::uuid FOR SHARE`;
+  if (!rows[0] || !rows[0].is_active) throw new AppError("COURT_NOT_FOUND");
+}
+
 async function loadCourt(tx: Tx, tenantId: string, courtId: string, around: Date) {
   // Filtro explícito por tenant ADEMÁS de RLS (defensa en profundidad).
   const court = await tx.court.findFirst({
@@ -257,7 +269,36 @@ function priceFor(court: LoadedCourt, slot: Slot, durationMinutes: number) {
 
 export { MAX_UNPAID_HOLDS };
 
-export async function createBooking(
+
+/**
+ * Reintento acotado de la operación COMPLETA ante un conflicto transitorio de transacción
+ * (deadlock/serialización). PostgreSQL revirtió todo, así que repetir es seguro: la idempotencia
+ * devuelve la reserva ganadora si otra transacción ya la confirmó, y las notificaciones (outbox)
+ * viven dentro de la transacción, por lo que no se duplican. Si persiste, error recuperable 503;
+ * jamás se traduce a "turno ocupado": ese 409 solo sale de la restricción de exclusión.
+ */
+const TX_RETRY_MAX = 6;
+export async function withTransientRetry<T>(op: string, fn: () => Promise<T>, onExhausted?: () => Promise<void>): Promise<T> {
+  for (let attempt = 1; ; attempt++) {
+    try {
+      return await fn();
+    } catch (e) {
+      if (!isTransientTxConflict(e)) throw e;
+      if (attempt >= TX_RETRY_MAX) {
+        logger.warn("booking.tx_conflict_exhausted", { op, attempts: attempt });
+        // 409 solo si el turno está COMPROBADAMENTE ocupado ahora; si no, error recuperable (503).
+        await onExhausted?.().catch((err) => {
+          if (err instanceof AppError) throw err;
+        });
+        throw new AppError("TEMPORARILY_BUSY");
+      }
+      logger.info("booking.tx_conflict_retry", { op, attempt });
+      await new Promise((r) => setTimeout(r, 15 * attempt + Math.random() * 45 * attempt));
+    }
+  }
+}
+
+async function createBookingAttempt(
   ctx: TenantContext,
   input: CreateBookingInput,
   actor: Actor,
@@ -296,6 +337,10 @@ export async function createBooking(
         const isSeries = input.source === "MANUAL" && Boolean(input.seriesId);
         const slot = validateSlot(tenant, court, input.startsAt, input.durationMinutes, minLead, now, isSeries);
 
+        // Serializa por cancha las altas simultáneas: evita los deadlocks entre inserciones solapadas en la
+        // restricción de exclusión (la restricción sigue siendo la garantía; el candado solo ordena la cola).
+        await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${input.courtId}, 0))`;
+        await assertCourtActiveLocked(tx, ctx.tenantId, input.courtId);
         await expireOverdueInTenant(tx, ctx.tenantId);
 
         const customerId = await upsertCustomer(tx, ctx.tenantId, {
@@ -546,7 +591,7 @@ export async function changeBookingStatus(
 // Reprogramación (atómica: o se mueve completa o no cambia nada)
 // -----------------------------------------------------------------------------
 
-export async function rescheduleBooking(
+async function rescheduleBookingAttempt(
   ctx: TenantContext,
   input: { bookingId: string; startsAt: Date; durationMinutes: number; courtId?: string; expectedVersion: number },
   actor: Actor,
@@ -570,6 +615,7 @@ export async function rescheduleBooking(
       const tenant = await loadTenantSettings(tx, ctx.tenantId);
       await expireOverdueInTenant(tx, ctx.tenantId);
       const court = await loadCourt(tx, ctx.tenantId, input.courtId ?? current.courtId, input.startsAt);
+      await assertCourtActiveLocked(tx, ctx.tenantId, court.id);
       const slot = validateSlot(tenant, court, input.startsAt, input.durationMinutes, 0, now);
 
       const res = await tx.booking.updateMany({
@@ -659,7 +705,7 @@ export async function createBlock(
   try {
     return await withTenant(ctx, async (tx) => {
       const court = await tx.court.findFirst({
-        where: { id: input.courtId, tenantId: ctx.tenantId },
+        where: { id: input.courtId, tenantId: ctx.tenantId, isActive: true },
         select: { id: true },
       });
       if (!court) throw new AppError("COURT_NOT_FOUND");
@@ -701,4 +747,25 @@ export async function deleteBlock(ctx: TenantContext, blockId: string, actor: Ac
       entityId: blockId,
     });
   });
+}
+
+export function createBooking(ctx: TenantContext, input: CreateBookingInput, actor: Actor, opts: Options = {}): Promise<CreateBookingResult> {
+  return withTransientRetry("createBooking", () => createBookingAttempt(ctx, input, actor, opts), async () => {
+    const end = new Date(input.startsAt.getTime() + input.durationMinutes * 60_000);
+    const rows = await withTenant(ctx, (tx) => tx.$queryRaw<{ x: number }[]>`
+      SELECT 1 AS x FROM court_allocations a LEFT JOIN bookings b ON b.id = a.booking_id
+       WHERE a.court_id = ${input.courtId}::uuid AND a.period && tstzrange(${input.startsAt}::timestamptz, ${end}::timestamptz, '[)')
+         AND (a.block_id IS NOT NULL OR NOT (b.status = 'PENDING' AND b.expires_at <= now()))
+       LIMIT 1`);
+    if (rows.length) throw new AppError("SLOT_UNAVAILABLE");
+  });
+}
+
+export function rescheduleBooking(
+  ctx: TenantContext,
+  input: { bookingId: string; startsAt: Date; durationMinutes: number; courtId?: string; expectedVersion: number },
+  actor: Actor,
+  opts: Options = {},
+): Promise<BookingSummary> {
+  return withTransientRetry("rescheduleBooking", () => rescheduleBookingAttempt(ctx, input, actor, opts));
 }

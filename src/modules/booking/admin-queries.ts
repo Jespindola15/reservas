@@ -170,11 +170,21 @@ export async function getCalendar(ctx: TenantContext, timezone: string, q: { dat
   const dates = Array.from({ length: q.days }, (_, i) => start.plus({ days: i }).toISODate()!);
 
   return withTenant(ctx, async (tx) => {
-    const courts = await tx.court.findMany({
-      where: { tenantId: ctx.tenantId, isActive: true, ...(q.courtId ? { id: q.courtId } : {}) },
+    // Las canchas archivadas solo aparecen si todavía tienen turnos en la ventana (para poder gestionarlos);
+    // sin horario de apertura, así la grilla no ofrece huecos para reservar.
+    const courtsRaw = await tx.court.findMany({
+      where: {
+        tenantId: ctx.tenantId,
+        OR: [
+          { isActive: true },
+          { bookings: { some: { startsAt: { lt: to }, endsAt: { gt: from }, status: { in: ["PENDING", "CONFIRMED", "COMPLETED", "NO_SHOW"] } } } },
+        ],
+        ...(q.courtId ? { id: q.courtId } : {}),
+      },
       orderBy: [{ sortOrder: "asc" }, { name: "asc" }],
-      select: { id: true, name: true, sport: true, allowedDurations: true, scheduleRules: { select: { weekday: true, openMinute: true, closeMinute: true } } },
+      select: { id: true, name: true, sport: true, isActive: true, allowedDurations: true, scheduleRules: { select: { weekday: true, openMinute: true, closeMinute: true } } },
     });
+    const courts = courtsRaw.map((c) => (c.isActive ? c : { ...c, name: `${c.name} (archivada)`, scheduleRules: [] }));
     const ids = courts.map((c) => c.id);
     const rawBookings = await tx.booking.findMany({
       where: {

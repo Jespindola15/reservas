@@ -49,3 +49,14 @@ export function isRaised(e: unknown, message: string): boolean {
   const cause = getCause(e);
   return pgCode(e) === "P0001" && (cause?.originalMessage?.includes(message) ?? false);
 }
+
+/**
+ * Conflicto transitorio de transacción: deadlock (40P01), fallo de serialización (40001) o el
+ * P2034 de Prisma ("write conflict or a deadlock"). Es seguro reintentar TODA la transacción:
+ * PostgreSQL ya la revirtió por completo. NO indica que el turno esté ocupado.
+ */
+export function isTransientTxConflict(e: unknown): boolean {
+  const code = pgCode(e);
+  if (code === "40P01" || code === "40001") return true;
+  return typeof e === "object" && e !== null && (e as { code?: string }).code === "P2034";
+}

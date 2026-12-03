@@ -92,6 +92,55 @@ export function netPaidByBooking(payments: StatPayment[]) {
   return m;
 }
 
+/** Intervalo de actividad de una cancha en milisegundos UTC: [start, end). */
+export type ActivityInterval = { start: number; end: number };
+
+export const COURT_ACTIVITY_ACTIONS = ["court.activated", "court.deactivated"] as const;
+
+/** Milisegundos de [start, end) que caen dentro de los intervalos de actividad (que no se superponen entre sí). */
+export function overlapMs(start: number, end: number, intervals: ActivityInterval[]) {
+  let total = 0;
+  for (const i of intervals) {
+    const s = Math.max(start, i.start);
+    const e = Math.min(end, i.end);
+    if (e > s) total += e - s;
+  }
+  return total;
+}
+
+/**
+ * Reconstruye cuándo una cancha estuvo activa a partir de su alta y de TODOS sus eventos de auditoría
+ * (court.deactivated / court.activated), en orden. NO se usa solo la última fecha de archivado: cada
+ * ciclo archivar/restaurar abre y cierra un intervalo.
+ *
+ * - Se asume activa desde `createdAt` (una cancha nace activa).
+ * - Eventos redundantes (archivar una archivada) no cambian el estado.
+ * - `reliable` es verdadero cuando el estado reconstruido coincide con `isActive`. Si no coincide, la
+ *   auditoría está incompleta y NO se inventan fechas: la cancha activa se toma activa desde su alta; la
+ *   archivada queda sin intervalos (el llamador decide el respaldo y lo marca como no confiable).
+ */
+export function buildActivityIntervals(
+  court: { isActive: boolean; createdAt: Date },
+  events: { action: string; createdAt: Date }[],
+): { intervals: ActivityInterval[]; reliable: boolean } {
+  const intervals: ActivityInterval[] = [];
+  let active = true;
+  let since = court.createdAt.getTime();
+  for (const e of events) {
+    const t = Math.max(e.createdAt.getTime(), court.createdAt.getTime());
+    if (e.action === "court.deactivated" && active) {
+      if (t > since) intervals.push({ start: since, end: t });
+      active = false;
+    } else if (e.action === "court.activated" && !active) {
+      active = true;
+      since = t;
+    }
+  }
+  if (active) intervals.push({ start: since, end: Number.POSITIVE_INFINITY });
+  if (active === court.isActive) return { intervals, reliable: true };
+  return { intervals: court.isActive ? [{ start: court.createdAt.getTime(), end: Number.POSITIVE_INFINITY }] : [], reliable: false };
+}
+
 /** Cálculo puro (testeable sin base de datos). */
 export function computeStats(params: {
   tz: string;
@@ -100,7 +149,8 @@ export function computeStats(params: {
   paymentsInRange: StatPayment[];
   /** Todos los pagos de las reservas del período (para "pendiente de cobro"). */
   paymentsOfBookings: StatPayment[];
-  courts: { id: string; name: string; openMinutes: number }[];
+  /** `intervals`: cuándo estuvo activa (si falta, se considera activa todo el período). */
+  courts: { id: string; name: string; openMinutes: number; intervals?: ActivityInterval[]; reliable?: boolean }[];
   /** customerId → fecha del primer turno histórico. */
   firstBookingAt: Map<string, Date>;
   rangeStart: Date;
@@ -123,19 +173,30 @@ export function computeStats(params: {
     .reduce((acc, b) => acc + Math.max(0, b.priceAmount! - (paidBy.get(b.id) ?? 0)), 0);
 
   const openMinutes = params.courts.reduce((a, c) => a + c.openMinutes, 0);
-  const bookedMinutes = active.reduce((a, b) => a + b.durationMinutes, 0);
+  // Ocupación = horas reservadas DENTRO de los intervalos en que la cancha estuvo activa / capacidad de esos
+  // intervalos. Los turnos fuera de ellos (p. ej. reservas futuras de una cancha archivada) siguen contando
+  // como reservas e ingresos, pero no distorsionan el porcentaje. No se recorta a 100 %: si pasara, sería una inconsistencia visible.
+  const usedMinutes = (c: (typeof params.courts)[number], mine: StatBooking[]) =>
+    c.intervals
+      ? mine.reduce((a, b) => a + overlapMs(b.startsAt.getTime(), b.startsAt.getTime() + b.durationMinutes * 60_000, c.intervals!) / 60_000, 0)
+      : mine.reduce((a, b) => a + b.durationMinutes, 0);
+  const activeByCourt = new Map<string, StatBooking[]>();
+  for (const b of active) (activeByCourt.get(b.courtId) ?? activeByCourt.set(b.courtId, []).get(b.courtId)!).push(b);
+  const bookedMinutes = params.courts.reduce((a, c) => a + usedMinutes(c, activeByCourt.get(c.id) ?? []), 0);
 
   const courts = params.courts
     .map((c) => {
-      const mine = active.filter((b) => b.courtId === c.id);
+      const mine = activeByCourt.get(c.id) ?? [];
       const minutes = mine.reduce((a, b) => a + b.durationMinutes, 0);
+      const used = usedMinutes(c, mine);
       return {
         id: c.id,
         name: c.name,
         bookings: mine.length,
         minutes,
         revenue: mine.reduce((a, b) => a + (b.priceAmount ?? 0), 0),
-        occupancyPct: c.openMinutes ? Math.min(100, Math.round((minutes / c.openMinutes) * 100)) : null,
+        occupancyPct: c.openMinutes ? Math.round((used / c.openMinutes) * 100) : null,
+        capacityReliable: c.reliable ?? true,
       };
     })
     .sort((a, b) => b.minutes - a.minutes || a.name.localeCompare(b.name));
@@ -158,7 +219,7 @@ export function computeStats(params: {
   return {
     bookings: { total: bookings.length, active: active.length, cancelled, noShow, withoutPrice },
     money: { collected, projected, pendingCollection, noShowUnpaid },
-    occupancy: { openMinutes, bookedMinutes, pct: openMinutes ? Math.min(100, Math.round((bookedMinutes / openMinutes) * 100)) : null },
+    occupancy: { openMinutes, bookedMinutes, pct: openMinutes ? Math.round((bookedMinutes / openMinutes) * 100) : null },
     cancellationRate: decided ? Math.round((cancelled / decided) * 1000) / 10 : 0,
     customers: { total: customers.size, new: newCustomers, returning: customers.size - newCustomers },
     courts,
@@ -175,10 +236,11 @@ async function loadPeriod(ctx: TenantContext, tz: string, range: Range) {
   const from = start.toJSDate();
   const to = end.toJSDate();
   return withTenant(ctx, async (tx) => {
+    // Todas las canchas del complejo: una archivada conserva su historial y su capacidad mientras estuvo activa.
     const courtsRaw = await tx.court.findMany({
-      where: { tenantId: ctx.tenantId, isActive: true },
+      where: { tenantId: ctx.tenantId },
       orderBy: [{ sortOrder: "asc" }, { name: "asc" }],
-      select: { id: true, name: true, scheduleRules: { select: { weekday: true, openMinute: true, closeMinute: true } } },
+      select: { id: true, name: true, isActive: true, createdAt: true, scheduleRules: { select: { weekday: true, openMinute: true, closeMinute: true } } },
     });
     const exceptions = await tx.scheduleException.findMany({
       where: { tenantId: ctx.tenantId, date: { gte: stringToDbDate(range.from), lte: stringToDbDate(range.to) } },
@@ -218,17 +280,43 @@ async function loadPeriod(ctx: TenantContext, tz: string, range: Range) {
         })
       : [];
 
+    // Una sola consulta con los eventos de archivado/restauración de todas las canchas (sin N+1).
+    const events = await tx.auditLog.findMany({
+      where: { tenantId: ctx.tenantId, entityType: "court", action: { in: [...COURT_ACTIVITY_ACTIONS] } },
+      orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+      select: { entityId: true, action: true, createdAt: true },
+    });
+    const eventsByCourt = new Map<string, { action: string; createdAt: Date }[]>();
+    for (const e of events) if (e.entityId) (eventsByCourt.get(e.entityId) ?? eventsByCourt.set(e.entityId, []).get(e.entityId)!).push(e);
+    const hasBookings = new Set(bookings.map((b) => b.courtId));
+    const periodStart = from.getTime();
+    const periodEnd = to.getTime();
+
     const exByDate = exceptions.map((e) => ({ ...e, date: dbDateToString(e.date) }));
     const dates: string[] = [];
     for (let d = start; d < end; d = d.plus({ days: 1 })) dates.push(d.toISODate()!);
-    const courts = courtsRaw.map((c) => {
+    const midnights = new Map(dates.map((d) => [d, localMidnight(d, tz)!.toMillis()]));
+    const courts = courtsRaw.flatMap((c) => {
+      const built = buildActivityIntervals(c, eventsByCourt.get(c.id) ?? []);
+      const { reliable } = built;
+      let intervals = built.intervals;
+      // Auditoría incompleta de una cancha archivada: no se inventan fechas. Respaldo prudente (el criterio
+      // anterior): cuenta el período completo solo si tuvo turnos en él, y queda marcada como no confiable.
+      if (!reliable && !c.isActive && hasBookings.has(c.id)) intervals = [{ start: periodStart, end: periodEnd }];
       let open = 0;
       for (const date of dates) {
         const wd = weekdayOf(date, tz)!;
         const ex = exByDate.filter((e) => e.date === date && (e.courtId === null || e.courtId === c.id));
-        open += windowsForDate(date, wd, c.scheduleRules, ex).reduce((a, w) => a + (w.closeMinute - w.openMinute), 0);
+        const midnight = midnights.get(date)!;
+        for (const w of windowsForDate(date, wd, c.scheduleRules, ex)) {
+          const ws = midnight + w.openMinute * 60_000;
+          const we = midnight + w.closeMinute * 60_000;
+          open += overlapMs(ws, we, intervals) / 60_000;
+        }
       }
-      return { id: c.id, name: c.name, openMinutes: open };
+      // Una cancha sin capacidad ni turnos en el período no aporta nada (p. ej. archivada antes de empezar).
+      if (!c.isActive && open === 0 && !hasBookings.has(c.id)) return [];
+      return [{ id: c.id, name: c.name, openMinutes: Math.round(open), intervals, reliable }];
     });
 
     const base = computeStats({
