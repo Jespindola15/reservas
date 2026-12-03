@@ -176,7 +176,8 @@ async function loadPeriod(ctx: TenantContext, tz: string, range: Range) {
   const to = end.toJSDate();
   return withTenant(ctx, async (tx) => {
     const courtsRaw = await tx.court.findMany({
-      where: { tenantId: ctx.tenantId, isActive: true },
+      // Una cancha archivada conserva su historial: cuenta en los períodos donde tuvo turnos.
+      where: { tenantId: ctx.tenantId, OR: [{ isActive: true }, { bookings: { some: { startsAt: { gte: from, lt: to } } } }] },
       orderBy: [{ sortOrder: "asc" }, { name: "asc" }],
       select: { id: true, name: true, scheduleRules: { select: { weekday: true, openMinute: true, closeMinute: true } } },
     });

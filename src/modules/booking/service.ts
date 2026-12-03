@@ -190,6 +190,17 @@ export async function loadExceptions(
   return rows.map((r) => ({ ...r, date: dbDateToString(r.date) }));
 }
 
+/**
+ * Bloquea la fila de la cancha (FOR SHARE) y verifica que siga activa. Se llama dentro de la transacción de
+ * reserva: si el archivado se confirmó antes, falla; si está en curso, el archivado espera a que esta
+ * transacción termine (y las reservas ya creadas se conservan). Cierra la carrera archivar vs. reservar.
+ */
+async function assertCourtActiveLocked(tx: Tx, tenantId: string, courtId: string) {
+  const rows = await tx.$queryRaw<{ is_active: boolean }[]>`
+    SELECT is_active FROM courts WHERE id = ${courtId}::uuid AND tenant_id = ${tenantId}::uuid FOR SHARE`;
+  if (!rows[0] || !rows[0].is_active) throw new AppError("COURT_NOT_FOUND");
+}
+
 async function loadCourt(tx: Tx, tenantId: string, courtId: string, around: Date) {
   // Filtro explícito por tenant ADEMÁS de RLS (defensa en profundidad).
   const court = await tx.court.findFirst({
@@ -329,6 +340,7 @@ async function createBookingAttempt(
         // Serializa por cancha las altas simultáneas: evita los deadlocks entre inserciones solapadas en la
         // restricción de exclusión (la restricción sigue siendo la garantía; el candado solo ordena la cola).
         await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${input.courtId}, 0))`;
+        await assertCourtActiveLocked(tx, ctx.tenantId, input.courtId);
         await expireOverdueInTenant(tx, ctx.tenantId);
 
         const customerId = await upsertCustomer(tx, ctx.tenantId, {
@@ -603,6 +615,7 @@ async function rescheduleBookingAttempt(
       const tenant = await loadTenantSettings(tx, ctx.tenantId);
       await expireOverdueInTenant(tx, ctx.tenantId);
       const court = await loadCourt(tx, ctx.tenantId, input.courtId ?? current.courtId, input.startsAt);
+      await assertCourtActiveLocked(tx, ctx.tenantId, court.id);
       const slot = validateSlot(tenant, court, input.startsAt, input.durationMinutes, 0, now);
 
       const res = await tx.booking.updateMany({
@@ -692,7 +705,7 @@ export async function createBlock(
   try {
     return await withTenant(ctx, async (tx) => {
       const court = await tx.court.findFirst({
-        where: { id: input.courtId, tenantId: ctx.tenantId },
+        where: { id: input.courtId, tenantId: ctx.tenantId, isActive: true },
         select: { id: true },
       });
       if (!court) throw new AppError("COURT_NOT_FOUND");

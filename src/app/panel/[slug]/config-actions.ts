@@ -76,12 +76,20 @@ const actorOf = (userId: string) => ({ type: "USER" as const, userId });
 
 // ------------------------------------------------------------------- Canchas
 
+/** Lo público (catálogo cacheado y página del complejo) debe reflejar al instante cambios en las canchas. */
+function refreshPublicCourts(slug: string) {
+  updateTag("public-directory");
+  revalidatePath(`/${slug}`);
+  revalidatePath(`/${slug}/reserva`, "layout");
+}
+
 export async function createCourtAction(slug: string, _p: ActionResult, fd: FormData): Promise<ActionResult> {
   let createdId: string | null = null;
   const res = await runAction("court.create", async () => {
     const { ctx, user } = await requireTenant(slug, "court.manage");
     const court = await createCourt(ctx, courtFromForm(fd), actorOf(user.id));
     createdId = court.id;
+    refreshPublicCourts(slug);
     return "Cancha creada.";
   });
   if (createdId) redirect(`/panel/${slug}/canchas/${createdId}?nueva=1`);
@@ -93,6 +101,7 @@ export async function updateCourtAction(slug: string, courtId: string, _p: Actio
     const { ctx, user } = await requireTenant(slug, "court.manage");
     await updateCourt(ctx, courtId, courtFromForm(fd), actorOf(user.id));
     revalidatePath(`/panel/${slug}/canchas`, "layout");
+    refreshPublicCourts(slug);
     return "Cambios guardados.";
   });
 }
@@ -102,6 +111,8 @@ export async function setCourtActiveAction(slug: string, courtId: string, active
     const { ctx, user } = await requireTenant(slug, "court.manage");
     await setCourtActive(ctx, courtId, active, actorOf(user.id));
     revalidatePath(`/panel/${slug}/canchas`, "layout");
+    revalidatePath(`/panel/${slug}`, "layout");
+    refreshPublicCourts(slug);
     return active ? "Cancha activada." : "Cancha desactivada. Ya no recibe reservas nuevas.";
   });
 }
@@ -112,6 +123,7 @@ export async function deleteCourtAction(slug: string, courtId: string, _p: Actio
     const { ctx, user } = await requireTenant(slug, "court.manage");
     await deleteCourt(ctx, courtId, actorOf(user.id));
     deleted = true;
+    refreshPublicCourts(slug);
     return "Cancha eliminada.";
   });
   if (deleted) redirect(`/panel/${slug}/canchas`);
@@ -135,6 +147,7 @@ export async function saveWeeklyScheduleAction(slug: string, courtId: string, _p
     }
     const { conflicts } = await replaceWeeklySchedule(ctx, targets, days, actorOf(user.id));
     revalidatePath(`/panel/${slug}/canchas`, "layout");
+    refreshPublicCourts(slug);
     const base = targets.length > 1 ? `Horario aplicado a ${targets.length} canchas.` : "Horario guardado.";
     return base + conflictNote(conflicts);
   });
