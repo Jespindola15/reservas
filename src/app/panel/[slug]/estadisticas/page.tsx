@@ -178,7 +178,7 @@ export default async function StatsPage({ params, searchParams }: { params: Prom
                     <td>
                       <div className={ui.row}>
                         <div className={styles.meter} role="meter" aria-valuemin={0} aria-valuemax={100} aria-valuenow={c.occupancyPct ?? 0} aria-label={`Ocupación ${c.name}`}>
-                          <span style={{ width: `${c.occupancyPct ?? 0}%` }} />
+                          <span style={{ width: `${Math.min(100, c.occupancyPct ?? 0)}%` }} />
                         </div>
                         <span className={ui.muted}>{c.occupancyPct === null ? "Cerrada" : `${c.occupancyPct}%`}</span>
                       </div>

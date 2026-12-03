@@ -83,7 +83,7 @@ export async function createSeries(ctx: TenantContext, raw: SeriesInput & { skip
   const [hh, mm] = input.startTime.split(":").map(Number) as [number, number];
 
   const series = await withTenant(ctx, async (tx) => {
-    const court = await tx.court.findFirst({ where: { id: input.courtId, tenantId: ctx.tenantId }, select: { id: true } });
+    const court = await tx.court.findFirst({ where: { id: input.courtId, tenantId: ctx.tenantId, isActive: true }, select: { id: true } });
     if (!court) throw new AppError("COURT_NOT_FOUND");
     const tenant = await tx.tenant.findUniqueOrThrow({ where: { id: ctx.tenantId }, select: { timezone: true } });
     // El cliente se resuelve al crear la primera reserva; la serie guarda el mismo cliente.
