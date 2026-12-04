@@ -148,3 +148,14 @@ test("personal (STAFF): no ve el botón y no llega a ninguna ruta de exportació
     }
   }
 });
+
+test("ruta CSV antigua de clientes: sin notas internas por defecto", async ({ page }) => {
+  await login(page, "duenio@deportivo-sur.example.com");
+  await page.waitForURL(`**/panel/${SLUG}`);
+  const res = await page.request.get(`/panel/${SLUG}/exportar?tipo=clientes`);
+  expect(res.status()).toBe(200);
+  const head = (await res.text()).split("\r\n")[0] ?? "";
+  expect(head).not.toContain("Notas");
+  const on = await page.request.get(`/panel/${SLUG}/exportar?tipo=clientes&notasInternas=1`);
+  expect(((await on.text()).split("\r\n")[0] ?? "")).toContain("Notas internas");
+});

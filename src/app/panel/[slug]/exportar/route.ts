@@ -52,7 +52,7 @@ export async function GET(req: Request, { params }: { params: Promise<{ slug: st
     }
     let csv: string;
     if (tipo === "clientes") {
-      csv = await exportCustomersCsv(access.ctx, actor);
+      csv = await exportCustomersCsv(access.ctx, actor, { notasInternas: ["1", "true"].includes(sp.get("notasInternas") ?? "") });
     } else if (tipo === "pagos" || tipo === "actividad") {
       const tz = access.tenant.timezone;
       const period = resolvePeriod({ periodo: pick("periodo"), desde: pick("desde"), hasta: pick("hasta") }, tz);

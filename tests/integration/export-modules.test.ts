@@ -283,3 +283,27 @@ describe("transversales", () => {
     await expect(buildFinanceExport(f.ctx, info(f), { periodo: "mes" }, { now: NOW, cap: 0 })).rejects.toMatchObject({ code: "LIMIT_REACHED", details: { reason: "rows" } });
   });
 });
+
+describe("ruta CSV antigua de clientes: mismas reglas de privacidad", () => {
+  it("las notas internas NO se exportan por defecto; solo con pedido explícito; sin datos de otro complejo; fórmulas neutralizadas; auditado", async () => {
+    const { exportCustomersCsv } = await import("@/modules/exports/csv");
+    const f = await makeTenant("leg-cli"), g = await makeTenant("leg-oth");
+    await owner.customer.create({ data: { tenantId: f.tenant.id, contactKey: "l1", name: " =HYPERLINK(\"x\")", phone: "+54 11 5555-0000", notes: "NOTA PRIVADA LEGADA" } });
+    await owner.customer.create({ data: { tenantId: g.tenant.id, contactKey: "l2", name: "De otro complejo", notes: "NOTA AJENA" } });
+    const a = { type: "USER" as const, userId: null };
+    const off = await exportCustomersCsv(f.ctx, a);
+    expect(off).not.toContain("NOTA PRIVADA LEGADA");
+    expect(off.split("\r\n")[0]).not.toContain("Notas");
+    expect(off).not.toContain("De otro complejo");
+    expect(off).toContain(`"' =HYPERLINK`);
+    const same = await exportCustomersCsv(f.ctx, a, { notasInternas: false });
+    expect(same).toBe(off);
+    const on = await exportCustomersCsv(f.ctx, a, { notasInternas: true });
+    expect(on).toContain("NOTA PRIVADA LEGADA");
+    expect(on.split("\r\n")[0]).toContain("Notas internas");
+    expect(on).not.toContain("NOTA AJENA");
+    const logs = await owner.auditLog.findMany({ where: { tenantId: f.tenant.id, action: "data.exported" }, orderBy: { createdAt: "asc" } });
+    expect(logs.map((l) => (l.metadata as { internalNotes: boolean }).internalNotes)).toEqual([false, false, true]);
+    expect(JSON.stringify(logs)).not.toContain("NOTA PRIVADA");
+  });
+});
