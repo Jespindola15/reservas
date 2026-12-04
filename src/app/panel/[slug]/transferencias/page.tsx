@@ -9,6 +9,8 @@ import { WhatsAppButton } from "@/components/whatsapp/WhatsAppButton";
 import { SuccessNotice } from "@/components/whatsapp/SuccessNotice";
 import { bookingRefByCode } from "@/modules/messaging/service";
 import { hasPermission } from "@/modules/access/authorize";
+import { ExportDialog } from "@/components/exports/ExportDialog";
+import { transfersExport } from "@/components/exports/configs";
 import { formatMoney } from "@/modules/booking/pricing";
 import { formatLocalDateTime, formatLocalTime } from "@/modules/booking/time";
 import { INCIDENT_KINDS, INCIDENT_LABEL, listTransferQueue, readTransferSnapshot, RESOLUTIONS, RESOLUTION_LABEL } from "@/modules/payments/transfers";
@@ -58,7 +60,10 @@ export default async function TransfersPage({ params, searchParams }: { params: 
           <h1>Transferencias por verificar</h1>
           <p className={ui.muted}>Revisá en tu cuenta bancaria que el dinero haya llegado antes de confirmar. Una transferencia informada por el jugador todavía no es un pago verificado.</p>
         </div>
-        {hasPermission(role, "payments.configure") ? <Link className={`${ui.button} ${ui.buttonSecondary}`} href={`/panel/${slug}/cobros`}>Datos de cobro</Link> : null}
+        <div className={ui.row}>
+          {hasPermission(role, "data.export") ? <ExportDialog {...transfersExport({ slug, timezone: tz, courts: data.courts })} /> : null}
+          {hasPermission(role, "payments.configure") ? <Link className={`${ui.button} ${ui.buttonSecondary}`} href={`/panel/${slug}/cobros`}>Datos de cobro</Link> : null}
+        </div>
       </header>
 
       {verified ? (

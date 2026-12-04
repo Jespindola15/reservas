@@ -1,6 +1,6 @@
 import { DateTime } from "luxon";
 import { z } from "zod";
-import { withTenant, type TenantContext } from "@/lib/db/tenant-context";
+import { withTenantOr, type TenantContext, type Tx } from "@/lib/db/tenant-context";
 import { localMidnight, todayIn } from "@/modules/booking/time";
 
 /**
@@ -90,13 +90,13 @@ function sumDays(days: DayActivity[]): Omit<DayActivity, "day"> {
   return rest;
 }
 
-export async function getActivity(ctx: TenantContext, tz: string, period: { from: string; to: string }, filters: ActivityFilters = {}, now: Date = new Date()) {
+export async function getActivity(ctx: TenantContext, tz: string, period: { from: string; to: string }, filters: ActivityFilters = {}, now: Date = new Date(), tx0?: Tx) {
   const f = activityFiltersSchema.parse(filters);
   const start = localMidnight(period.from, tz)!.toJSDate();
   const end = localMidnight(period.to, tz)!.plus({ days: 1 }).toJSDate();
   const courtId = f.courtId ?? null;
   const sport = f.sport ?? null;
-  return withTenant(ctx, async (tx) => {
+  return withTenantOr(ctx, tx0, async (tx) => {
     const rows = await tx.$queryRaw<Record<string, string | bigint | null>[]>`
       WITH paid AS (
         SELECT booking_id, sum(CASE WHEN kind = 'REFUND' THEN -amount ELSE amount END) AS net
@@ -167,13 +167,14 @@ export async function listFinishedWithBalance(
   filters: ActivityFilters = {},
   now: Date = new Date(),
   limit = 20,
+  tx0?: Tx,
 ) {
   const f = activityFiltersSchema.parse(filters);
   const start = range.from ? localMidnight(range.from, tz)!.toJSDate() : new Date(now.getTime() - (range.sinceDays ?? 30) * 86_400_000);
   const end = range.to ? localMidnight(range.to, tz)!.plus({ days: 1 }).toJSDate() : now;
   const courtId = f.courtId ?? null;
   const sport = f.sport ?? null;
-  return withTenant(ctx, async (tx) => {
+  return withTenantOr(ctx, tx0, async (tx) => {
     const rows = await tx.$queryRaw<{ id: string; code: string; customer_name: string; customer_phone: string | null; court_name: string; starts_at: Date; ends_at: Date; price: number; net: bigint; due: bigint; total_count: bigint; total_due: bigint }[]>`
       WITH paid AS (
         SELECT booking_id, sum(CASE WHEN kind = 'REFUND' THEN -amount ELSE amount END) AS net

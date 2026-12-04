@@ -44,6 +44,33 @@ export async function withTenant<T>(ctx: TenantContext, fn: (tx: Tx) => Promise<
   }, TX_OPTIONS);
 }
 
+/**
+ * Igual que withTenant pero con lectura CONSISTENTE: REPEATABLE READ toma una única "foto" de la base
+ * al primer SELECT, así reservas, pagos y totales de una exportación salen del mismo instante aunque
+ * otra persona registre pagos o cancele mientras se genera el archivo. Solo para lecturas largas
+ * (exportaciones); el resto sigue usando withTenant. Tiempo máximo más largo (60 s).
+ */
+export async function withTenantSnapshot<T>(ctx: TenantContext, fn: (tx: Tx) => Promise<T>): Promise<T> {
+  assertUuid(ctx.tenantId, "tenantId");
+  if (ctx.userId) assertUuid(ctx.userId, "userId");
+  await assertDbSafety();
+  return prisma.$transaction(async (tx) => {
+    await tx.$queryRaw`SELECT set_config('TimeZone', 'UTC', true),
+                              set_config('app.tenant_id', ${ctx.tenantId}, true),
+                              set_config('app.user_id', ${ctx.userId ?? ""}, true)`;
+    return fn(tx);
+  }, { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead, maxWait: 10_000, timeout: 60_000 });
+}
+
+/**
+ * Usa la transacción `tx` si ya hay una abierta (p. ej. la foto consistente de una exportación) y, si no,
+ * abre la habitual con withTenant. Permite reutilizar las consultas del panel dentro de una exportación
+ * sin duplicar sus fórmulas.
+ */
+export async function withTenantOr<T>(ctx: TenantContext, tx: Tx | undefined, fn: (tx: Tx) => Promise<T>): Promise<T> {
+  return tx ? fn(tx) : withTenant(ctx, fn);
+}
+
 /** Contexto de usuario sin tenant (p. ej. listar mis membresías). */
 export async function withUser<T>(userId: string, fn: (tx: Tx) => Promise<T>): Promise<T> {
   assertUuid(userId, "userId");

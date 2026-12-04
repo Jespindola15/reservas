@@ -349,10 +349,13 @@ test("dueño: equipo, vista mensual, exportación CSV y aviso de horario", async
   await expect(page.getByRole("grid", { name: "Mes" })).toBeVisible();
 
   await page.goto("/panel/futbol-norte/reservas");
+  await page.getByRole("button", { name: "Exportar", exact: true }).click();
+  await page.getByLabel("Período").selectOption("historial");
+  await page.getByRole("radio", { name: /CSV/ }).check();
   const download = page.waitForEvent("download");
-  await page.getByRole("link", { name: "Exportar CSV" }).click();
+  await page.getByRole("button", { name: "Descargar" }).click();
   const file = await download;
-  expect(file.suggestedFilename()).toMatch(/^turnup-futbol-norte-reservas-\d{4}-\d{2}-\d{2}\.csv$/);
+  expect(file.suggestedFilename()).toMatch(/^turnup-futbol-norte-reservas-historial-\d{4}-\d{2}-\d{2}\.csv$/);
 });
 
 test("personal no puede exportar ni gestionar el equipo", async ({ page }) => {
@@ -362,7 +365,7 @@ test("personal no puede exportar ni gestionar el equipo", async ({ page }) => {
   const res = await page.request.get("/panel/futbol-norte/exportar?tipo=reservas");
   expect(res.status()).toBe(403);
   await page.goto("/panel/futbol-norte/reservas");
-  await expect(page.getByRole("link", { name: "Exportar CSV" })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Exportar", exact: true })).toHaveCount(0);
 });
 
 test("superadmin: planes y auditoría con filtros", async ({ page }) => {

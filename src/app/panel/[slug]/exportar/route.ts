@@ -1,5 +1,9 @@
+import { NextResponse } from "next/server";
 import { requireTenant } from "@/lib/auth/dal";
+import { isAppError } from "@/lib/errors";
 import { enforceRateLimit, jsonError } from "@/lib/http";
+import { EXPORT_MAX_ROWS, LIMIT_MESSAGE, type LimitReason } from "@/modules/exports/limits";
+import { countExport, isExportKind, runExport } from "@/modules/exports/service";
 import { exportActivityCsv, exportBookingsCsv, exportCustomersCsv, exportPaymentsCsv } from "@/modules/exports/csv";
 import { activityFiltersSchema, resolvePeriod } from "@/modules/dashboard/activity";
 
@@ -13,11 +17,39 @@ export async function GET(req: Request, { params }: { params: Promise<{ slug: st
   const { slug } = await params;
   try {
     const access = await requireTenant(slug, "data.export");
-    await enforceRateLimit(`export:${access.user.id}`, { window: 60, max: 6 });
     const sp = new URL(req.url).searchParams;
+    await enforceRateLimit(sp.get("accion") === "contar" ? `export-count:${access.user.id}` : `export:${access.user.id}`, sp.get("accion") === "contar" ? { window: 60, max: 40 } : { window: 60, max: 6 });
     const tipo = sp.get("tipo");
     const actor = { type: "USER" as const, userId: access.user.id };
     const pick = (k: string) => sp.get(k) || undefined;
+    // Exportaciones Excel/CSV de todos los módulos; el complejo sale de la sesión, nunca de la URL.
+    if (isExportKind(tipo) && (sp.has("formato") || sp.has("accion"))) {
+      const input = {
+        periodo: pick("periodo"), desde: pick("desde"), hasta: pick("hasta"), criterio: pick("criterio"), courtId: pick("courtId"),
+        sport: pick("deporte"), status: pick("status"), pago: pick("pago"), origen: pick("origen"), estado: pick("estado"), segmento: pick("segmento"),
+        formato: pick("formato"), notasInternas: pick("notasInternas"),
+      };
+      const headers = { "Cache-Control": "no-store, private", "X-Content-Type-Options": "nosniff" };
+      try {
+        if (sp.get("accion") === "contar") {
+          const r = await countExport(tipo, access.ctx, access.tenant, input);
+          return NextResponse.json({ count: r.count, range: r.range.label, max: EXPORT_MAX_ROWS, timezone: access.tenant.timezone }, { headers });
+        }
+        const r = await runExport(tipo, access.ctx, access.tenant, input, actor);
+        return new Response(Buffer.from(r.bytes), {
+          headers: {
+            "Content-Type": r.mime,
+            "Content-Disposition": `attachment; filename="${r.filename}"`,
+            "Content-Length": String(r.bytes.byteLength),
+            "X-Export-Rows": String(r.total),
+            ...headers,
+          },
+        });
+      } catch (e) {
+        if (isAppError(e) && e.code === "LIMIT_REACHED") return tooLarge(e.details, headers);
+        throw e;
+      }
+    }
     let csv: string;
     if (tipo === "clientes") {
       csv = await exportCustomersCsv(access.ctx, actor);
@@ -46,4 +78,12 @@ export async function GET(req: Request, { params }: { params: Promise<{ slug: st
   } catch (e) {
     return jsonError(e, { route: "panel.export" });
   }
+}
+
+function tooLarge(details: Record<string, unknown> | undefined, headers: Record<string, string>) {
+  const reason = (details?.reason as LimitReason | undefined) ?? "rows";
+  return NextResponse.json(
+    { error: { code: "EXPORT_TOO_LARGE", reason, message: LIMIT_MESSAGE[reason] ?? LIMIT_MESSAGE.rows, max: details?.max ?? null } },
+    { status: 422, headers },
+  );
 }

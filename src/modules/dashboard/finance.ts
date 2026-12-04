@@ -1,4 +1,4 @@
-import { withTenant, type TenantContext } from "@/lib/db/tenant-context";
+import { withTenantOr, type TenantContext, type Tx } from "@/lib/db/tenant-context";
 import { localMidnight, todayIn } from "@/modules/booking/time";
 
 /**
@@ -37,13 +37,14 @@ export async function getFinance(
   now: Date = new Date(),
   currency?: string,
   filters: { courtId?: string; sport?: string } = {},
+  tx0?: Tx,
 ) {
   const { from, to, start, end } = resolveFinancePeriod(tz, period, now);
   const courtId = filters.courtId && /^[0-9a-f-]{36}$/i.test(filters.courtId) ? filters.courtId : null;
   const sport = filters.sport && /^[A-Z_0-9]{3,20}$/.test(filters.sport) ? filters.sport : null;
   const bookingWhere = { ...(courtId ? { courtId } : {}), ...(sport ? { court: { sport: sport as never } } : {}) };
   const requested = Math.floor(Number(period.page ?? 1));
-  return withTenant(ctx, async (tx) => {
+  return withTenantOr(ctx, tx0, async (tx) => {
     const tenantCurrency = currency ?? (await tx.tenant.findUniqueOrThrow({ where: { id: ctx.tenantId }, select: { currency: true } })).currency;
 
     // Totales por moneda, tipo y medio: una sola agregación sobre todos los pagos del período.

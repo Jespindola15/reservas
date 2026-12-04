@@ -6,6 +6,8 @@ import { FilterBar } from "@/components/FilterBar";
 import { SettleBalance } from "@/components/payments/SettleBalance";
 import { WhatsAppButton } from "@/components/whatsapp/WhatsAppButton";
 import { BookingStates } from "@/components/status/BookingStates";
+import { ExportDialog } from "@/components/exports/ExportDialog";
+import { bookingsExport } from "@/components/exports/configs";
 import ui from "@/components/ui.module.css";
 import { requireTenantPage } from "@/lib/auth/page";
 import { isAppError } from "@/lib/errors";
@@ -67,13 +69,7 @@ export default async function BookingsPage({ params, searchParams }: { params: P
         </div>
         <div className={ui.row}>
           {hasPermission(access.role, "data.export") ? (
-            <a
-              className={`${ui.button} ${ui.buttonSecondary}`}
-              href={`/panel/${slug}/exportar?${new URLSearchParams(Object.entries({ tipo: "reservas", status: sp.status, courtId: sp.court, from: sp.from, to: sp.to }).filter(([, v]) => v) as [string, string][]).toString()}`}
-              download
-            >
-              Exportar CSV
-            </a>
+            <ExportDialog {...bookingsExport({ slug, timezone: tenant.timezone, courts: courts.map((c) => ({ id: c.id, name: c.name, isActive: c.isActive })) })} />
           ) : null}
           <Link href={`/panel/${slug}/reservas/fijos`} className={`${ui.button} ${ui.buttonSecondary}`}>Turnos fijos</Link>
           <Link href={`/panel/${slug}/calendario?nueva=1`} className={ui.button}>+ Reserva manual</Link>

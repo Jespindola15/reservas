@@ -1,6 +1,6 @@
 import { DateTime } from "luxon";
 import { z } from "zod";
-import { withTenant, type TenantContext } from "@/lib/db/tenant-context";
+import { withTenantOr, type TenantContext, type Tx } from "@/lib/db/tenant-context";
 import { dbDateToString, localMidnight, stringToDbDate, todayIn, weekdayOf, windowsForDate } from "@/modules/booking/time";
 
 /**
@@ -150,7 +150,7 @@ export function computeStats(params: {
   /** Todos los pagos de las reservas del período (para "pendiente de cobro"). */
   paymentsOfBookings: StatPayment[];
   /** `intervals`: cuándo estuvo activa (si falta, se considera activa todo el período). */
-  courts: { id: string; name: string; openMinutes: number; intervals?: ActivityInterval[]; reliable?: boolean }[];
+  courts: { id: string; name: string; openMinutes: number; intervals?: ActivityInterval[]; reliable?: boolean; sport?: string; archived?: boolean }[];
   /** customerId → fecha del primer turno histórico. */
   firstBookingAt: Map<string, Date>;
   rangeStart: Date;
@@ -197,6 +197,11 @@ export function computeStats(params: {
         revenue: mine.reduce((a, b) => a + (b.priceAmount ?? 0), 0),
         occupancyPct: c.openMinutes ? Math.round((used / c.openMinutes) * 100) : null,
         capacityReliable: c.reliable ?? true,
+        // Campos adicionales (para exportar sin recalcular): capacidad y uso en minutos, deporte y estado.
+        sport: c.sport ?? null,
+        archived: c.archived ?? false,
+        openMinutes: c.openMinutes,
+        usedMinutes: Math.round(used),
       };
     })
     .sort((a, b) => b.minutes - a.minutes || a.name.localeCompare(b.name));
@@ -230,17 +235,17 @@ export function computeStats(params: {
 
 export type Stats = ReturnType<typeof computeStats>;
 
-async function loadPeriod(ctx: TenantContext, tz: string, range: Range) {
+async function loadPeriod(ctx: TenantContext, tz: string, range: Range, tx0?: Tx) {
   const start = localMidnight(range.from, tz)!;
   const end = localMidnight(range.to, tz)!.plus({ days: 1 });
   const from = start.toJSDate();
   const to = end.toJSDate();
-  return withTenant(ctx, async (tx) => {
+  return withTenantOr(ctx, tx0, async (tx) => {
     // Todas las canchas del complejo: una archivada conserva su historial y su capacidad mientras estuvo activa.
     const courtsRaw = await tx.court.findMany({
       where: { tenantId: ctx.tenantId },
       orderBy: [{ sortOrder: "asc" }, { name: "asc" }],
-      select: { id: true, name: true, isActive: true, createdAt: true, scheduleRules: { select: { weekday: true, openMinute: true, closeMinute: true } } },
+      select: { id: true, name: true, sport: true, isActive: true, createdAt: true, scheduleRules: { select: { weekday: true, openMinute: true, closeMinute: true } } },
     });
     const exceptions = await tx.scheduleException.findMany({
       where: { tenantId: ctx.tenantId, date: { gte: stringToDbDate(range.from), lte: stringToDbDate(range.to) } },
@@ -316,7 +321,7 @@ async function loadPeriod(ctx: TenantContext, tz: string, range: Range) {
       }
       // Una cancha sin capacidad ni turnos en el período no aporta nada (p. ej. archivada antes de empezar).
       if (!c.isActive && open === 0 && !hasBookings.has(c.id)) return [];
-      return [{ id: c.id, name: c.name, openMinutes: Math.round(open), intervals, reliable }];
+      return [{ id: c.id, name: c.name, openMinutes: Math.round(open), intervals, reliable, sport: c.sport, archived: !c.isActive }];
     });
 
     const base = computeStats({
@@ -347,10 +352,10 @@ export const statsQuerySchema = z.object({
   date: z.string().optional(),
 });
 
-export async function getStats(ctx: TenantContext, tz: string, input: z.infer<typeof statsQuerySchema>, now: Date = new Date()) {
+export async function getStats(ctx: TenantContext, tz: string, input: z.infer<typeof statsQuerySchema>, now: Date = new Date(), tx?: Tx) {
   const r = resolveRange(input, tz, now);
-  const current = await loadPeriod(ctx, tz, r.current);
-  const previous = await loadPeriod(ctx, tz, r.previous);
+  const current = await loadPeriod(ctx, tz, r.current, tx);
+  const previous = await loadPeriod(ctx, tz, r.previous, tx);
   return { ...r, stats: current, prev: previous };
 }
 

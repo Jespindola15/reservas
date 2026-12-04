@@ -112,7 +112,9 @@ describe("capacidad y ocupación con canchas archivadas (matemática exacta)", (
     assertFinite(s);
     expect(s.courts[0]).toMatchObject({ occupancyPct: null, bookings: 3 });
     // El historial de un período anterior al archivado no cambia.
-    expect(await stats(t, feb)).toEqual(marBefore);
+    // (`archived` refleja el estado actual de la cancha, no el historial: se excluye de la comparación)
+    const noArch = (x: Awaited<ReturnType<typeof stats>>) => ({ ...x, courts: x.courts.map(({ archived: _a, ...c }) => c) });
+    expect(noArch(await stats(t, feb))).toEqual(noArch(marBefore));
     // Archivada antes del período y sin turnos: no aporta capacidad ni aparece.
     const may = await stats(t, { period: "custom", from: "2030-05-01", to: "2030-05-31" });
     expect(may.occupancy).toMatchObject({ openMinutes: 0, pct: null });

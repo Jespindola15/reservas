@@ -9,6 +9,8 @@ import { findDuplicateCustomers, listCustomers } from "@/modules/customers/servi
 import { formatMoney } from "@/modules/booking/pricing";
 import { WhatsAppButton } from "@/components/whatsapp/WhatsAppButton";
 import { hasPermission } from "@/modules/access/authorize";
+import { ExportDialog } from "@/components/exports/ExportDialog";
+import { customersExport } from "@/components/exports/configs";
 
 export const metadata: Metadata = { title: "Clientes" };
 
@@ -37,7 +39,7 @@ export default async function CustomersPage({ params, searchParams }: { params: 
           <h1>Clientes</h1>
         </div>
         {hasPermission(access.role, "data.export") ? (
-          <a className={`${ui.button} ${ui.buttonSecondary}`} href={`/panel/${slug}/exportar?tipo=clientes`} download>Exportar CSV</a>
+          <ExportDialog {...customersExport({ slug, timezone: access.tenant.timezone })} />
         ) : null}
       </header>
       <form className={ui.toolbar} role="search">

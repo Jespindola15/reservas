@@ -3,6 +3,9 @@ import { notFound } from "next/navigation";
 import ui from "@/components/ui.module.css";
 import { requireTenantPage } from "@/lib/auth/page";
 import { formatMoney } from "@/modules/booking/pricing";
+import { hasPermission } from "@/modules/access/authorize";
+import { ExportDialog } from "@/components/exports/ExportDialog";
+import { statsExport } from "@/components/exports/configs";
 import { delta, getStats } from "@/modules/dashboard/stats";
 import styles from "./stats.module.css";
 
@@ -77,6 +80,7 @@ export default async function StatsPage({ params, searchParams }: { params: Prom
           <p className={ui.eyebrow}>{PERIOD_LABEL[r.period]} · {fmtDate(r.current.from)}{r.current.days > 1 ? ` al ${fmtDate(r.current.to)}` : ""}</p>
           <h1>Estadísticas</h1>
         </div>
+        {hasPermission(access.role, "data.export") ? <ExportDialog {...statsExport({ slug, timezone: tenant.timezone })} /> : null}
       </header>
 
       <form className={styles.filters} method="get" aria-label="Período">

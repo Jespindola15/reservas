@@ -6,6 +6,8 @@ import { notFound } from "next/navigation";
 import { SettleBalance } from "@/components/payments/SettleBalance";
 import { WhatsAppButton } from "@/components/whatsapp/WhatsAppButton";
 import { Icon } from "@/components/shell/icons";
+import { ExportDialog } from "@/components/exports/ExportDialog";
+import { financeExport } from "@/components/exports/configs";
 import ui from "@/components/ui.module.css";
 import { requireTenantPage } from "@/lib/auth/page";
 import { hasPermission } from "@/modules/access/authorize";
@@ -59,11 +61,6 @@ export default async function FinancePage({ params, searchParams }: { params: Pr
     for (const [k, v] of Object.entries({ ...keep, ...o })) if (v) p.set(k, String(v));
     return `${base}/finanzas?${p.toString()}`;
   };
-  const exportHref = (tipo: string) => {
-    const p = new URLSearchParams({ tipo });
-    for (const [k, v] of Object.entries({ ...keep, desde: period.from, hasta: period.to, periodo: "rango" })) if (v) p.set(k, String(v));
-    return `${base}/exportar?${p.toString()}`;
-  };
   const t = act.totals;
   const fmtDay = (d: string) => (d.length === 7 ? DateTime.fromISO(`${d}-01`).setLocale("es-AR").toFormat("LLLL yyyy") : DateTime.fromISO(d).setLocale("es-AR").toFormat("ccc d/LL"));
   const rows: DayActivity[] = period.days > 62 ? groupByMonth(act.days) : act.days;
@@ -80,12 +77,7 @@ export default async function FinancePage({ params, searchParams }: { params: Pr
           <h1>Finanzas</h1>
           <p className={ui.muted}>Solo se cuenta el dinero que tu equipo registró o verificó. TURNUP no recibe ni retiene dinero.</p>
         </div>
-        {canExport ? (
-          <div className={ui.row}>
-            <a className={`${ui.button} ${ui.buttonSecondary} ${ui.buttonSmall}`} href={exportHref("actividad")} download>CSV por día</a>
-            <a className={`${ui.button} ${ui.buttonSecondary} ${ui.buttonSmall}`} href={exportHref("pagos")} download>CSV de cobros</a>
-          </div>
-        ) : null}
+        {canExport ? <ExportDialog {...financeExport({ slug, timezone: tz, courts: courts.map((c) => ({ id: c.id, name: c.name, isActive: c.isActive })) })} /> : null}
       </header>
 
       <nav className={ui.chips} aria-label="Período">
