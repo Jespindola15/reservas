@@ -18,7 +18,7 @@ async function seed(n: number, mode: "bookings" | "payments" | "customers" | "tr
   const t = await owner.tenant.create({ data: { slug: "benchmark", name: "Benchmark", timezone: TZ }, select: { id: true } });
   const courts: string[] = [];
   for (let i = 0; i < 10; i++) courts.push((await owner.court.create({ data: { tenantId: t.id, name: `C${i}`, sport: i % 2 ? "PADEL" : "FOOTBALL_5" }, select: { id: true } })).id);
-  const cust = await owner.customer.create({ data: { tenantId: t.id, contactKey: "b", name: "Bench", phone: "1155550000" } });
+  const cust = mode === "customers" ? null : await owner.customer.create({ data: { tenantId: t.id, contactKey: "b", name: "Bench", phone: "1155550000" } });
   const arr = `ARRAY[${courts.map((c) => `'${c}'`).join(",")}]::uuid[]`;
   const base = DateTime.fromISO("2030-05-01T00:00", { zone: TZ }).toUTC().toISO();
   if (mode === "customers") {
@@ -30,7 +30,7 @@ async function seed(n: number, mode: "bookings" | "payments" | "customers" | "tr
       // un turno por hora y cancha dentro del mes de mayo/junio (sin solaparse)
       await owner.$executeRawUnsafe(`
         INSERT INTO bookings (tenant_id, court_id, customer_id, code, status, source, starts_at, ends_at, duration_minutes, price_amount, currency, customer_name, customer_phone, idempotency_key, version, payment_status, amount_due, transfer_reported_at, expires_at)
-        SELECT '${t.id}', (${arr})[(i % 10) + 1], '${cust.id}', 'B' || lpad(i::text, 7, '0'), ${mode === "transfers" ? "'PENDING'" : "'CONFIRMED'"}, 'MANUAL',
+        SELECT '${t.id}', (${arr})[(i % 10) + 1], '${cust!.id}', 'B' || lpad(i::text, 7, '0'), ${mode === "transfers" ? "'PENDING'" : "'CONFIRMED'"}, 'MANUAL',
           '${base}'::timestamptz + ((i / 10) * interval '1 hour'), '${base}'::timestamptz + ((i / 10) * interval '1 hour') + interval '50 minutes',
           50, 4000000, 'ARS', 'Cliente ' || i, '11555' || lpad(i::text, 5, '0'), 'bench-idem-' || lpad(i::text, 8, '0'), 1,
           ${mode === "transfers" ? "'TRANSFER_REPORTED'" : "NULL"}, ${mode === "transfers" ? "4000000" : "NULL"}, ${mode === "transfers" ? `'${base}'::timestamptz + (i * interval '1 minute')` : "NULL"}, ${mode === "transfers" ? "'2031-01-01'::timestamptz" : "NULL"}
@@ -78,7 +78,7 @@ run("benchmark por módulo", () => {
       { kind: "transferencias", mode: "transfers", input: { periodo: "rango", desde: "2030-04-01", hasta: "2030-12-31" } },
       { kind: "estadisticas", mode: "stats", input: { periodo: "rango", desde: "2030-05-01", hasta: "2030-07-31" } },
     ];
-    for (const p of plan) {
+    for (const p of plan.filter((x) => !process.env.BENCH_ONLY || process.env.BENCH_ONLY.split(",").includes(x.kind))) {
       for (const n of [1000, 10_000, 20_000, 20_001]) {
         // estadísticas: filas = canchas; el volumen relevante son reservas; se mide hasta 20.000 (no tiene rechazo por filas)
         if (p.kind === "estadisticas" && n === 20_001) continue;
@@ -86,7 +86,8 @@ run("benchmark por módulo", () => {
         await measure(p.kind, s.ctx as never, s.tenant as never, p.input, `${n}`, out);
       }
     }
-    // dos exportaciones simultáneas de 20.000 reservas
+    if (process.env.BENCH_ONLY) { writeFileSync(process.env.BENCH_OUT ?? "/tmp/evidence/benchmark-modulos.txt", out.join("\n") + "\n"); return; }
+    // tres exportaciones simultáneas de 20.000 reservas
     const s = await seed(20_000, "bookings");
     const t0 = performance.now(); const rss0 = process.memoryUsage().rss; let peak = rss0;
     const timer = setInterval(() => { peak = Math.max(peak, process.memoryUsage().rss); }, 20);

@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import { requireTenant } from "@/lib/auth/dal";
 import { isAppError } from "@/lib/errors";
 import { enforceRateLimit, jsonError } from "@/lib/http";
-import { EXPORT_MAX_ROWS, LIMIT_MESSAGE, type LimitReason } from "@/modules/exports/limits";
+import { EXPORT_MAX_BYTES, EXPORT_MAX_ROWS, LIMIT_MESSAGE, type LimitReason } from "@/modules/exports/limits";
 import { countExport, isExportKind, runExport } from "@/modules/exports/service";
 import { exportActivityCsv, exportBookingsCsv, exportCustomersCsv, exportPaymentsCsv } from "@/modules/exports/csv";
 import { activityFiltersSchema, resolvePeriod } from "@/modules/dashboard/activity";
@@ -52,7 +52,7 @@ export async function GET(req: Request, { params }: { params: Promise<{ slug: st
     }
     let csv: string;
     if (tipo === "clientes") {
-      csv = await exportCustomersCsv(access.ctx, actor);
+      csv = await exportCustomersCsv(access.ctx, actor, { notasInternas: ["1", "true"].includes(sp.get("notasInternas") ?? "") });
     } else if (tipo === "pagos" || tipo === "actividad") {
       const tz = access.tenant.timezone;
       const period = resolvePeriod({ periodo: pick("periodo"), desde: pick("desde"), hasta: pick("hasta") }, tz);
@@ -64,6 +64,8 @@ export async function GET(req: Request, { params }: { params: Promise<{ slug: st
     } else {
       csv = await exportBookingsCsv(access.ctx, access.tenant.timezone, { status: pick("status") as never, courtId: pick("courtId"), from: pick("from"), to: pick("to") }, actor);
     }
+    // Las rutas CSV antiguas también respetan el tamaño máximo de respuesta (nunca se entrega algo cortado).
+    if (Buffer.byteLength(csv) > EXPORT_MAX_BYTES) return tooLarge({ reason: "size", max: EXPORT_MAX_BYTES }, { "Cache-Control": "no-store, private", "X-Content-Type-Options": "nosniff" });
     const stamp = new Date().toISOString().slice(0, 10);
     const kind = tipo === "clientes" || tipo === "pagos" || tipo === "actividad" ? tipo : "reservas";
     const filename = `turnup-${access.tenant.slug}-${kind}-${stamp}.csv`;

@@ -9,7 +9,7 @@
  * campo sin comillas en CSV), así que un importe negativo (-1500,00) nunca se altera.
  * Los teléfonos con formato (+54 9 11 5555-1234) son datos, no fórmulas: se conservan tal cual.
  */
-const SPACES = "\\s\\u00A0\\u1680\\u180E\\u2000-\\u200F\\u2028\\u2029\\u202F\\u205F\\u2060\\u3000\\uFEFF";
+const SPACES = "\\u0000-\\u0020\\u007F-\\u009F\\s\\u00A0\\u1680\\u180E\\u2000-\\u200F\\u2028\\u2029\\u202F\\u205F\\u2060\\u3000\\uFEFF";
 const TRIGGERS = "=+\\-@\\uFF1D\\uFF0B\\uFF0D\\uFF20\\u2212";
 const FORMULA_RE = new RegExp(`^[${SPACES}]*[${TRIGGERS}]`);
 const CONTROL_START_RE = /^[\t\r\n]/;

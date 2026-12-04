@@ -1,10 +1,12 @@
 import { expect, test } from "@playwright/test";
 import { E2E_ENV } from "../../playwright.config";
+import { resetRateLimits } from "./reset-limits";
 
 const OWNER_PW = E2E_ENV.SEED_OWNER_PASSWORD;
 const SLUG = "complejo-deportivo-sur";
 
 test.beforeEach(async ({ context }, info) => {
+  await resetRateLimits();
   let h = 0;
   for (const ch of `${info.project.name}:arch:${info.title}`) h = (h * 31 + ch.charCodeAt(0)) >>> 0;
   await context.setExtraHTTPHeaders({ "x-real-ip": `10.${(h >> 16) & 255}.${(h >> 8) & 255}.${(h & 253) + 1}` });

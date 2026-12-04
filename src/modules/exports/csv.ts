@@ -1,3 +1,4 @@
+import { neutralizeFormula } from "./safe";
 import { DateTime } from "luxon";
 import type { BookingStatus, Prisma } from "@/generated/prisma/client";
 import { audit, type Actor } from "@/lib/audit";
@@ -19,7 +20,7 @@ export const EXPORT_MAX_ROWS = 10_000;
 export function csvCell(value: unknown): string {
   if (value === null || value === undefined) return '""';
   let s = value instanceof Date ? value.toISOString() : String(value);
-  if (/^[=+\-@\t\r]/.test(s)) s = `'${s}`;
+  s = neutralizeFormula(s); // mismas reglas que las exportaciones nuevas: espacios y caracteres de control iniciales, anchos completos, etc.
   return `"${s.replace(/"/g, '""')}"`;
 }
 
@@ -70,14 +71,16 @@ export async function exportBookingsCsv(ctx: TenantContext, timezone: string, fi
   });
 }
 
-export async function exportCustomersCsv(ctx: TenantContext, actor: Actor) {
+/** Ruta CSV antigua de clientes. Mismas reglas de privacidad que la exportación nueva: las notas internas NO se exportan salvo pedido explícito. */
+export async function exportCustomersCsv(ctx: TenantContext, actor: Actor, opts: { notasInternas?: boolean } = {}) {
+  const withNotes = opts.notasInternas === true;
   return withTenant(ctx, async (tx) => {
     const count = await tx.customer.count({ where: { tenantId: ctx.tenantId } });
     if (count > EXPORT_MAX_ROWS) throw new AppError("LIMIT_REACHED", { resource: "export", max: EXPORT_MAX_ROWS, count });
     const rows = await tx.customer.findMany({
       where: { tenantId: ctx.tenantId },
       orderBy: { name: "asc" },
-      select: { id: true, name: true, phone: true, email: true, notes: true, createdAt: true, _count: { select: { bookings: true } } },
+      select: { id: true, name: true, phone: true, email: true, ...(withNotes ? { notes: true } : {}), createdAt: true, _count: { select: { bookings: true } } },
     });
     const now = new Date();
     const stats = await tx.$queryRaw<{ customer_id: string; visits: bigint; cancels: bigint; noshows: bigint; last_visit: Date | null; paid: bigint }[]>`
@@ -91,13 +94,13 @@ export async function exportCustomersCsv(ctx: TenantContext, actor: Actor) {
                   WHERE p.tenant_id = ${ctx.tenantId}::uuid AND b2.customer_id = b.customer_id), 0)::bigint AS paid
       FROM bookings b WHERE b.tenant_id = ${ctx.tenantId}::uuid GROUP BY b.customer_id`;
     const by = new Map(stats.map((s) => [s.customer_id, s]));
-    await audit(tx, { tenantId: ctx.tenantId, actor, action: "data.exported", entityType: "customer", entityId: null, metadata: { kind: "customers", rows: rows.length } });
+    await audit(tx, { tenantId: ctx.tenantId, actor, action: "data.exported", entityType: "customer", entityId: null, metadata: { kind: "customers", rows: rows.length, internalNotes: withNotes } });
     return toCsv(
-      ["Nombre", "Teléfono", "Email", "Reservas", "Notas", "Alta (UTC)", "Visitas", "Cancelaciones", "Ausencias", "Última visita (UTC)", "Total abonado"],
+      ["Nombre", "Teléfono", "Email", "Reservas", ...(withNotes ? ["Notas internas"] : []), "Alta (UTC)", "Visitas", "Cancelaciones", "Ausencias", "Última visita (UTC)", "Total abonado"],
       rows.map((r) => {
         const s = by.get(r.id);
         return [
-          r.name, r.phone ?? "", r.email ?? "", r._count.bookings, r.notes ?? "", r.createdAt,
+          r.name, r.phone ?? "", r.email ?? "", r._count.bookings, ...(withNotes ? [(r as { notes?: string | null }).notes ?? ""] : []), r.createdAt,
           Number(s?.visits ?? 0), Number(s?.cancels ?? 0), Number(s?.noshows ?? 0), s?.last_visit ?? "",
           (Number(s?.paid ?? 0) / 100).toFixed(2),
         ];
