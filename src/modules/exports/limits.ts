@@ -6,9 +6,11 @@ import { AppError } from "@/lib/errors";
  * Al superarlo se corta con un error claro que pide un período más corto: NUNCA se entrega un archivo truncado.
  */
 export const EXPORT_MAX_ROWS = 20_000;
-export const EXPORT_MAX_BYTES = 5_500_000; // por debajo del límite de ~6 MB de la respuesta de una función
+// Netlify (docs.netlify.com/build/functions/configuration): 1024 MB de memoria, 60 s síncronos y 6 MB de respuesta en búfer.
+// Una respuesta binaria en búfer viaja en base64 (+33 %): 4,4 MB de archivo ≈ 5,9 MB codificados, por debajo de los 6 MB.
+export const EXPORT_MAX_BYTES = 4_400_000;
 export const EXPORT_MAX_MS = Number(process.env.EXPORT_MAX_MS) > 0 ? Number(process.env.EXPORT_MAX_MS) : 20_000;
-export const EXPORT_MAX_RSS_MB = Number(process.env.EXPORT_MAX_RSS_MB) > 0 ? Number(process.env.EXPORT_MAX_RSS_MB) : 1_300;
+export const EXPORT_MAX_RSS_MB = Number(process.env.EXPORT_MAX_RSS_MB) > 0 ? Number(process.env.EXPORT_MAX_RSS_MB) : 850;
 
 export type LimitReason = "rows" | "size" | "time" | "memory";
 

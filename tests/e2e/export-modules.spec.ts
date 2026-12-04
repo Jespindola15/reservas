@@ -2,12 +2,14 @@ import { mkdirSync } from "node:fs";
 import { expect, test, type Page } from "@playwright/test";
 import { Client } from "pg";
 import { E2E_ENV } from "../../playwright.config";
+import { resetRateLimits } from "./reset-limits";
 
 const PW = E2E_ENV.SEED_OWNER_PASSWORD;
 const SLUG = "complejo-deportivo-sur";
 const OUT = process.env.EXPORT_EVIDENCE_DIR ?? "/tmp/evidence";
 
 test.beforeEach(async ({ context }, info) => {
+  await resetRateLimits();
   let h = 0;
   for (const ch of `${info.project.name}:mod:${info.title}`) h = (h * 31 + ch.charCodeAt(0)) >>> 0;
   await context.setExtraHTTPHeaders({ "x-real-ip": `10.${(h >> 16) & 255}.${(h >> 8) & 255}.${(h & 253) + 1}` });
@@ -115,6 +117,10 @@ test("exportar finanzas, clientes, estadísticas y transferencias: modal, conteo
   await expect(dialog.getByRole("alert")).toBeVisible();
   await expect(dialog.getByRole("button", { name: "Descargar" })).toBeDisabled();
   // otro complejo: ningún módulo exporta datos ajenos
+  for (const legacy of ["tipo=clientes", "tipo=reservas", "tipo=pagos&periodo=mes", "tipo=actividad&periodo=mes"]) {
+    const res = await page.request.get(`/panel/futbol-norte/exportar?${legacy}`);
+    expect([403, 404], legacy).toContain(res.status());
+  }
   for (const kind of ["reservas", "finanzas", "clientes", "estadisticas", "transferencias"]) {
     const res = await page.request.get(`/panel/futbol-norte/exportar?tipo=${kind}&formato=csv`);
     expect([403, 404], kind).toContain(res.status());
@@ -127,6 +133,12 @@ test("personal (STAFF): no ve el botón y no llega a ninguna ruta de exportació
   for (const p of ["reservas", "finanzas", "clientes", "estadisticas", "transferencias"]) {
     const r = await page.goto(`/panel/futbol-norte/${p}`);
     if (r?.status() === 200) await expect(page.getByRole("button", { name: "Exportar", exact: true })).toHaveCount(0);
+  }
+  // rutas CSV antiguas (compatibilidad): mismos permisos
+  for (const q of ["tipo=clientes", "tipo=reservas", "tipo=pagos&periodo=mes", "tipo=actividad&periodo=mes"]) {
+    const res = await page.request.get(`/panel/futbol-norte/exportar?${q}`);
+    expect([401, 403, 404], `legacy ${q}`).toContain(res.status());
+    expect(res.headers()["content-type"] ?? "").not.toContain("text/csv");
   }
   for (const kind of ["reservas", "finanzas", "clientes", "estadisticas", "transferencias"]) {
     for (const q of [`formato=xlsx`, `formato=csv`, `accion=contar`]) {

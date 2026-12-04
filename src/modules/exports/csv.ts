@@ -1,3 +1,4 @@
+import { neutralizeFormula } from "./safe";
 import { DateTime } from "luxon";
 import type { BookingStatus, Prisma } from "@/generated/prisma/client";
 import { audit, type Actor } from "@/lib/audit";
@@ -19,7 +20,7 @@ export const EXPORT_MAX_ROWS = 10_000;
 export function csvCell(value: unknown): string {
   if (value === null || value === undefined) return '""';
   let s = value instanceof Date ? value.toISOString() : String(value);
-  if (/^[=+\-@\t\r]/.test(s)) s = `'${s}`;
+  s = neutralizeFormula(s); // mismas reglas que las exportaciones nuevas: espacios y caracteres de control iniciales, anchos completos, etc.
   return `"${s.replace(/"/g, '""')}"`;
 }
 

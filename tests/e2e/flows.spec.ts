@@ -3,11 +3,13 @@ import { totp } from "../support/totp";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { E2E_ENV } from "../../playwright.config";
 import { SA_STATE_FILE } from "./state";
+import { resetRateLimits } from "./reset-limits";
 
 const OWNER_PW = E2E_ENV.SEED_OWNER_PASSWORD;
 
 // Cada prueba simula un cliente con IP propia (detrás de un proxy confiable).
 test.beforeEach(async ({ context }, info) => {
+  await resetRateLimits();
   let h = 0;
   for (const ch of `${info.project.name}:${info.title}`) h = (h * 31 + ch.charCodeAt(0)) >>> 0;
   await context.setExtraHTTPHeaders({ "x-real-ip": `10.${(h >> 16) & 255}.${(h >> 8) & 255}.${(h & 253) + 1}` });
