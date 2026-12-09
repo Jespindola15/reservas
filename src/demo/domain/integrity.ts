@@ -43,6 +43,14 @@ export function checkIntegrity(ds: DemoDataset, opts: { max?: number } = {}): st
     for (let i = 1; i < list.length; i++) if (list[i]!.s < list[i - 1]!.e) add(`${courtId}: superposición entre ${list[i - 1]!.id} y ${list[i]!.id}`);
   }
 
+  for (const bl of ds.blocks) {
+    if (!courts.has(bl.courtId)) add(`${bl.id}: cancha inexistente`);
+    const bs = Date.parse(bl.startsAt), be = Date.parse(bl.endsAt);
+    if (!(bs < be)) add(`${bl.id}: bloqueo con fin anterior al inicio`);
+    for (const x of byCourt.get(bl.courtId) ?? []) if (x.s < be && x.e > bs) add(`${bl.id}: bloqueo superpuesto con la reserva ${x.id}`);
+  }
+  unique("exceptions", ds.exceptions.map((x) => x.id)); unique("blocks", ds.blocks.map((x) => x.id));
+
   const perBooking = new Map<string, typeof ds.payments>();
   for (const p of ds.payments) {
     if (!bookings.has(p.bookingId)) add(`${p.id}: reserva inexistente`);

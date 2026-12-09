@@ -23,12 +23,12 @@ const MESSAGES = {
   TRANSFER_VERIFY_REQUIRED: "Esta reserva espera una transferencia: verificala desde Transferencias antes de confirmar.",
   SERIES_TOO_LONG: "Una reserva fija puede durar como máximo 26 semanas.",
   SERIES_NO_AVAILABLE: "Ninguna de las fechas está disponible: no se creó la reserva fija.",
-  COURT_NAME_TAKEN: "Ya existe una cancha con ese nombre.",
-  COURT_ARCHIVED: "La cancha está archivada. Restaurala para usarla.",
-  COURT_HAS_FUTURE_BOOKINGS: "La cancha tiene reservas futuras. Cancelalas o reprogramalas antes de archivarla.",
+  COURT_HAS_HISTORY: "La cancha tiene reservas registradas: no se puede eliminar, solo desactivar.",
   CUSTOMER_DUPLICATE: "Ya existe un cliente con ese teléfono o email.",
   SCHEDULE_INVALID: "El horario no es válido: la apertura debe ser anterior al cierre y no se pueden superponer franjas.",
   PRICE_INVALID: "El precio no es válido.",
+  BLOCK_CONFLICT: "Hay reservas u otros bloqueos en ese intervalo.",
+  LIMIT_REACHED: "Se alcanzó el máximo permitido para este elemento.",
   NOT_FOUND: "No encontramos lo que buscabas.",
 } as const;
 

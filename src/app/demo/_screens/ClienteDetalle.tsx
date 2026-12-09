@@ -1,17 +1,14 @@
 "use client";
 
-import { useState } from "react";
 import { BookingStates } from "@/components/status/BookingStates";
 import { formatMoney } from "@/modules/booking/pricing";
-import { updateCustomer } from "@/demo/domain/mutations";
+import { updateCustomerNotes } from "@/demo/domain/mutations";
 import { customerDetailView } from "@/demo/domain/selectors";
 import { useDemo } from "../_state/DemoProvider";
-import { ActionForm, BASE, Link, Modal, ui, useFmt } from "../_ui/kit";
-import { CustomerFields, readCustomer } from "./Clientes";
+import { ActionForm, BASE, Link, ui, useFmt } from "../_ui/kit";
 
 export function ClienteDetalle({ id }: { id: string }) {
   const { view, now, run } = useDemo();
-  const [edit, setEdit] = useState(false);
   const { dt } = useFmt(view.tenant.timezone, view.tenant.currency);
   const data = customerDetailView(view, id, now);
   if (!data) {
@@ -42,7 +39,6 @@ export function ClienteDetalle({ id }: { id: string }) {
       <header className={ui.pageHeader}>
         <div><p className={ui.eyebrow}><Link href={`${BASE}/clientes`}>Clientes</Link></p><h1>{c.name}</h1></div>
         <div className={ui.row}>
-          <button type="button" className={`${ui.button} ${ui.buttonSecondary}`} onClick={() => setEdit(true)}>Editar datos</button>
           <Link href={`${BASE}/calendario?nueva=1&cliente=${c.id}`} className={ui.button}>+ Nueva reserva</Link>
         </div>
       </header>
@@ -58,7 +54,7 @@ export function ClienteDetalle({ id }: { id: string }) {
           <p className={ui.muted}>{c.email || "Sin email"}</p>
           <p className={ui.faint}>Cliente desde {c.createdAt ? dt(c.createdAt) : "el inicio de la demo"}</p>
           <ActionForm submitLabel="Guardar observaciones" variant="secondary" className={ui.stack}
-            onSubmit={async (fd) => { const r = await run((ov, v, x) => updateCustomer(ov, v, x, c.id, { name: c.name, phone: c.phone, email: c.email, notes: String(fd.get("notes") ?? "") })); return r.ok ? { ok: true, message: "Observaciones guardadas." } : { ok: false, message: r.error }; }}>
+            onSubmit={async (fd) => { const r = await run((ov, v, x) => updateCustomerNotes(ov, v, x, c.id, String(fd.get("notes") ?? ""))); return r.ok ? { ok: true, message: "Observaciones guardadas." } : { ok: false, message: r.error }; }}>
             <label className={ui.field}><span className={ui.label}>Observaciones internas</span><textarea className={ui.textarea} name="notes" maxLength={2000} defaultValue={c.notes ?? ""} placeholder="Preferencias, avisos… (no las ve el cliente)" /></label>
           </ActionForm>
         </section>
@@ -67,12 +63,6 @@ export function ClienteDetalle({ id }: { id: string }) {
           <section className={ui.card} aria-labelledby="historial"><div className={ui.cardHeader}><h2 id="historial">Historial de reservas</h2>{stats.total > history.length + upcoming.length ? <span className={ui.faint}>Últimas {history.length} de {stats.total}</span> : null}</div>{history.length === 0 ? <p className={ui.empty}>Sin reservas anteriores.</p> : table(history, "")}</section>
         </div>
       </div>
-      <Modal open={edit} onClose={() => setEdit(false)} title="Editar cliente">
-        <ActionForm submitLabel="Guardar cambios" className={ui.stack}
-          onSubmit={async (fd) => { const r = await run((ov, v, x) => updateCustomer(ov, v, x, c.id, readCustomer(fd)), "Datos del cliente actualizados."); if (r.ok) { setEdit(false); return null; } return { ok: false, message: r.error }; }}>
-          <CustomerFields c={c} />
-        </ActionForm>
-      </Modal>
     </>
   );
 }

@@ -2,7 +2,7 @@
 
 import { formatMoney } from "@/modules/booking/pricing";
 import { minutesToHHMM } from "@/modules/booking/time";
-import { createCourt, type CourtInput } from "@/demo/domain/mutations";
+import { createCourt, moveCourt, type CourtInput } from "@/demo/domain/mutations";
 import type { DemoCourt, DemoSport } from "@/demo/types";
 import { useDemo } from "../_state/DemoProvider";
 import styles from "../_ui/courts.module.css";
@@ -80,7 +80,7 @@ export function Canchas() {
       <header className={ui.pageHeader}><div><p className={ui.eyebrow}>Configuración</p><h1>Canchas y precios</h1></div></header>
       {courts.length === 0 ? <p className={ui.empty}>Todavía no cargaste canchas. Creá la primera abajo.</p> : null}
       <div className={styles.grid}>
-        {courts.map((c) => {
+        {courts.map((c, idx) => {
           const days = new Set(c.schedule.map((r) => r.weekday));
           const first = c.schedule[0];
           return (
@@ -92,7 +92,7 @@ export function Canchas() {
                   <img src={courtImage(c)} alt="" loading="lazy" />
                 </div>
                 <div className={styles.courtBody}>
-                  <div className={ui.spread}><strong>{c.name}</strong><span className={`${ui.badge} ${c.isActive ? ui.badgeCONFIRMED : ui.badgeEXPIRED}`}>{c.isActive ? "Activa" : "Archivada"}</span></div>
+                  <div className={ui.spread}><strong>{c.name}</strong><span className={`${ui.badge} ${c.isActive ? ui.badgeCONFIRMED : ui.badgeEXPIRED}`}>{c.isActive ? "Activa" : "Inactiva"}</span></div>
                   <span className={ui.muted}>{SPORT_LABEL[c.sport]}{c.capacity ? ` · ${c.capacity} jugadores` : ""} · {c.allowedDurations.join("/")} min</span>
                   <div className={styles.days} aria-label="Días abiertos">{DAYS.map((d, i) => <span key={d} className={days.has(i + 1) ? styles.dayOn : styles.dayOff}>{d}</span>)}</div>
                   <span className={ui.faint}>
@@ -101,6 +101,15 @@ export function Canchas() {
                   </span>
                 </div>
               </Link>
+              {courts.length > 1 ? (
+                <div className={styles.orderBar} aria-label={`Orden de ${c.name}`}>
+                  <span className={ui.faint}>Orden en la página pública</span>
+                  <ActionForm submitLabel="↑" ariaLabel={`Subir ${c.name}`} variant="ghost" small quietSuccess disabled={idx === 0}
+                    onSubmit={async () => { const r = await run((ov, v, x) => moveCourt(ov, v, x, c.id, "up")); return r.ok ? null : { ok: false, message: r.error }; }} />
+                  <ActionForm submitLabel="↓" ariaLabel={`Bajar ${c.name}`} variant="ghost" small quietSuccess disabled={idx === courts.length - 1}
+                    onSubmit={async () => { const r = await run((ov, v, x) => moveCourt(ov, v, x, c.id, "down")); return r.ok ? null : { ok: false, message: r.error }; }} />
+                </div>
+              ) : null}
             </div>
           );
         })}

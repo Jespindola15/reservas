@@ -1,8 +1,9 @@
 "use client";
 
+import { useRouter } from "next/navigation";
 import { formatMoney, type PriceRule } from "@/modules/booking/pricing";
 import { minutesToHHMM } from "@/modules/booking/time";
-import { archiveCourt, restoreCourt, setCourtPrices, setCourtSchedule, updateCourt } from "@/demo/domain/mutations";
+import { archiveCourt, deleteCourt, restoreCourt, setCourtPrices, setCourtSchedule, updateCourt } from "@/demo/domain/mutations";
 import { useDemo } from "../_state/DemoProvider";
 import { useQuery } from "../_state/useQuery";
 import styles from "../_ui/courts.module.css";
@@ -14,8 +15,10 @@ const hhmm = (s: string): number | null => { const m = /^(\d{2}):(\d{2})$/.exec(
 export function CanchaDetalle({ id }: { id: string }) {
   const { view, run } = useDemo();
   const [q] = useQuery();
+  const router = useRouter();
   const court = view.courts.find((c) => c.id === id);
   if (!court) return (<><header className={ui.pageHeader}><div><p className={ui.eyebrow}><Link href={`${BASE}/canchas`}>Canchas</Link></p><h1>No encontramos la cancha</h1></div></header><div className={ui.empty}><Link className={ui.button} href={`${BASE}/canchas`}>Volver a Canchas</Link></div></>);
+  const hasHistory = view.bookings.some((b) => b.courtId === id) || view.series.some((x) => x.courtId === id);
   const byDay = new Map(court.schedule.map((r) => [r.weekday, r]));
   const currency = view.tenant.currency;
   const ruleLabel = (r: PriceRule) => (r.specialDate ? `Fecha ${r.specialDate.split("-").reverse().join("/")}` : r.weekday ? WEEKDAYS[r.weekday] : "Todos los días");
@@ -26,20 +29,26 @@ export function CanchaDetalle({ id }: { id: string }) {
       <header className={ui.pageHeader}>
         <div><p className={ui.eyebrow}><Link href={`${BASE}/canchas`}>Canchas</Link> / {SPORT_LABEL[court.sport]}</p><h1>{court.name}</h1></div>
         <div className={ui.row}>
-          <span className={`${ui.badge} ${court.isActive ? ui.badgeCONFIRMED : ui.badgeEXPIRED}`}>{court.isActive ? "Activa" : "Archivada"}</span>
-          {court.isActive ? (
-            <ActionForm small variant="danger" submitLabel="Archivar" quietSuccess
-              confirm={{ title: "¿Archivar la cancha?", body: "No se ofrecerán turnos nuevos y no aparecerá al reservar. El historial se conserva y podés restaurarla cuando quieras." }}
-              onSubmit={async () => { const r = await run((ov, v, c) => archiveCourt(ov, v, c, court.id), "Cancha archivada."); return r.ok ? null : { ok: false, message: r.error }; }} />
-          ) : (
-            <ActionForm small variant="secondary" submitLabel="Restaurar" quietSuccess
-              onSubmit={async () => { const r = await run((ov, v, c) => restoreCourt(ov, v, c, court.id), "Cancha restaurada."); return r.ok ? null : { ok: false, message: r.error }; }} />
+          <span className={`${ui.badge} ${court.isActive ? ui.badgeCONFIRMED : ui.badgeEXPIRED}`}>{court.isActive ? "Activa" : "Inactiva"}</span>
+          <ActionForm small variant={court.isActive ? "danger" : "secondary"} submitLabel={court.isActive ? "Desactivar" : "Activar"} quietSuccess
+            confirm={court.isActive ? { title: "¿Desactivar la cancha?", body: "No se ofrecerán turnos nuevos. Las reservas existentes se conservan." } : undefined}
+            onSubmit={async () => {
+              const r = await run((ov, v, c) => (court.isActive ? archiveCourt(ov, v, c, court.id) : restoreCourt(ov, v, c, court.id)), court.isActive ? "Cancha desactivada. Ya no recibe reservas nuevas." : "Cancha activada.");
+              return r.ok ? null : { ok: false, message: r.error };
+            }} />
+          {hasHistory ? null : (
+            <ActionForm small variant="ghost" submitLabel="Eliminar" confirm={{ title: "¿Eliminar la cancha?", body: "No tiene reservas. Esta acción no se puede deshacer.", confirmLabel: "Eliminar" }}
+              onSubmit={async () => {
+                const r = await run((ov, v, c) => deleteCourt(ov, v, c, court.id), "Cancha eliminada.");
+                if (!r.ok) return { ok: false, message: r.error };
+                router.push(`${BASE}/canchas`);
+                return null;
+              }} />
           )}
         </div>
       </header>
 
       {q.get("nueva") ? <p className={`${ui.alert} ${ui.alertInfo}`} style={{ marginBottom: "1rem" }}>Cancha creada. Configurá el horario semanal para que empiece a ofrecer turnos.</p> : null}
-      {!court.isActive ? <p className={`${ui.alert} ${ui.alertWarn}`} style={{ marginBottom: "1rem" }}>Esta cancha está archivada: no ofrece turnos nuevos. Su historial de reservas se conserva.</p> : null}
       {court.schedule.length === 0 ? <p className={`${ui.alert} ${ui.alertWarn}`} style={{ marginBottom: "1rem" }}>Esta cancha no tiene horario: no se pueden reservar turnos.</p> : null}
 
       <div className={styles.columns}>

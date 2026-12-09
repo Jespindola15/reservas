@@ -1,0 +1,7 @@
+.groupTitle { font-size: var(--fs-sm); color: var(--text-muted); text-transform: uppercase; letter-spacing: 0.06em; margin: 0 0 var(--sp-3); }
+.card { display: flex; align-items: center; gap: var(--sp-4); padding: var(--sp-4) var(--sp-5); min-height: 88px; background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-lg); color: var(--text); text-decoration: none; min-width: 0; }
+.card:hover { border-color: var(--border-strong); background: var(--surface-2); }
+.card:focus-visible { outline: 2px solid var(--lime); outline-offset: 2px; }
+.icon { flex: none; width: 44px; height: 44px; border-radius: 12px; display: grid; place-items: center; background: var(--lime-soft); color: var(--lime); }
+.body { display: flex; flex-direction: column; gap: 2px; flex: 1; min-width: 0; }
+.body strong { font-size: var(--fs-md); }

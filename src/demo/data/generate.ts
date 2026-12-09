@@ -5,7 +5,7 @@ import {
   DEMO_CURRENCY, DEMO_DEFAULT_SEED, DEMO_FUTURE_DAYS, DEMO_HISTORY_DAYS, DEMO_SCHEMA_VERSION, DEMO_TIMEZONE,
 } from "../constants";
 import type {
-  DemoBooking, DemoBookingStatus, DemoCourt, DemoCustomer, DemoDataset, DemoMessage, DemoPayment,
+  DemoBlock, DemoBooking, DemoBookingStatus, DemoCourt, DemoException, DemoCustomer, DemoDataset, DemoMessage, DemoPayment,
   DemoPaymentKind, DemoPaymentMethod, DemoReview, DemoSeries, DemoSport,
 } from "../types";
 import { addDays, diffDays, instantAt, iso, plusMinutes } from "./dates";
@@ -127,13 +127,28 @@ export function generateDataset(opts: GenerateOptions = {}): DemoDataset {
     return customers[lo]!;
   };
 
-  // Los turnos de un día solo dependen de (fecha, horario, paso, duración): se calculan una vez por tipo de cancha.
+  // Feriados / horarios especiales y bloqueos: el generador no crea reservas dentro de ellos (igual que el producto real).
+  const exceptions: DemoException[] = [
+    { id: "ex-001", courtId: null, date: addDays(baseDate, -30, TZ), kind: "CLOSED", openMinute: null, closeMinute: null, reason: "Feriado ficticio" },
+    { id: "ex-002", courtId: null, date: addDays(baseDate, 12, TZ), kind: "CLOSED", openMinute: null, closeMinute: null, reason: "Feriado ficticio" },
+    { id: "ex-003", courtId: null, date: addDays(baseDate, 19, TZ), kind: "SPECIAL_HOURS", openMinute: 10 * 60, closeMinute: 20 * 60, reason: "Horario reducido por evento ficticio" },
+  ];
+  const padel3 = courts.find((c) => c.name === "Pádel 3")!;
+  const futbol7 = courts.find((c) => c.sport === "FOOTBALL_7")!;
+  const blocks: DemoBlock[] = [
+    { id: "bl-001", courtId: padel3.id, startsAt: iso(instantAt(addDays(baseDate, 5, TZ), 12 * 60, TZ)), endsAt: iso(instantAt(addDays(baseDate, 5, TZ), 16 * 60, TZ)), reason: "Mantenimiento de vidrios", createdAt: iso(instantAt(addDays(baseDate, -2, TZ), 10 * 60, TZ)) },
+    { id: "bl-002", courtId: futbol7.id, startsAt: iso(instantAt(addDays(baseDate, 8, TZ), 9 * 60, TZ)), endsAt: iso(instantAt(addDays(baseDate, 8, TZ), 13 * 60, TZ)), reason: "Cambio de césped sintético", createdAt: iso(instantAt(addDays(baseDate, -1, TZ), 10 * 60, TZ)) },
+  ];
+  const blockRanges = blocks.map((b) => ({ courtId: b.courtId, s: Date.parse(b.startsAt), e: Date.parse(b.endsAt) }));
+
+  // Los turnos de un día solo dependen de (fecha, horario, paso, duración, excepciones): se calculan una vez por tipo de cancha.
   const slotCache = new Map<string, ReturnType<typeof generateSlots>>();
   const slotsOf = (court: DemoCourt, date: string) => {
     const k = `${date}|${court.sport}|${court.slotStepMinutes}|${court.allowedDurations[0]}`;
     let v = slotCache.get(k);
-    if (!v) { v = generateSlots({ operatingDate: date, tz: TZ, rules: court.schedule, stepMinutes: court.slotStepMinutes, durationMinutes: court.allowedDurations[0]! }); slotCache.set(k, v); }
-    return v;
+    if (!v) { v = generateSlots({ operatingDate: date, tz: TZ, rules: court.schedule, stepMinutes: court.slotStepMinutes, durationMinutes: court.allowedDurations[0]!, exceptions: exceptions.filter((e) => e.courtId === null) }); slotCache.set(k, v); }
+    const mine = blockRanges.filter((r) => r.courtId === court.id);
+    return mine.length ? v.filter((sl) => !mine.some((r) => sl.startsAt.getTime() < r.e && sl.endsAt.getTime() > r.s)) : v;
   };
 
   const codes = new Set<string>();
@@ -347,7 +362,7 @@ export function generateDataset(opts: GenerateOptions = {}): DemoDataset {
       { id: "st-recepcion-1", name: "Lucía Demo", email: "lucia@example.com", role: "STAFF" },
       { id: "st-recepcion-2", name: "Dante Demo", email: "dante@example.com", role: "STAFF" },
     ],
-    reviews, messages,
+    reviews, messages, exceptions, blocks,
   };
 }
 

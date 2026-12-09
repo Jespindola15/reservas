@@ -4,8 +4,8 @@ import { localMidnight, weekdayOf } from "@/modules/booking/time";
 import type { PriceRule } from "@/modules/booking/pricing";
 import { demoContactKey } from "../data/generate";
 import { nextId, putEntity, removeEntity } from "../store/overlay";
-import type { DemoBooking, DemoBookingStatus, DemoCourt, DemoCustomer, DemoDataset, DemoOverlay, DemoPayment, DemoPaymentMethod, DemoSeries, DemoSport } from "../types";
-import { findConflict, validateSlot, blocks } from "./availability";
+import type { DemoBlock, DemoBooking, DemoBookingStatus, DemoCourt, DemoCustomer, DemoDataset, DemoOverlay, DemoPayment, DemoPaymentMethod, DemoSeries, DemoSport } from "../types";
+import { exceptionsFor, findConflict, validateSlot, blocks, windowsOn } from "./availability";
 import { DemoError } from "./errors";
 import { paidTotals } from "./finance";
 import { amountDueFor, depositOf, priceFor, SERIES_MAX_WEEKS, TRANSITIONS } from "./rules";
@@ -51,6 +51,16 @@ export function createCustomer(ov: DemoOverlay, view: DemoDataset, ctx: Ctx, inp
   const c: DemoCustomer = { id: nextId(ov, "cu"), contactKey: key, name: v.name, phone: v.phone, email: v.email, notes: v.notes, createdAt: iso(ctx.now) };
   putEntity(ov, "customers", c);
   return c;
+}
+
+/** Única edición de cliente que ofrece el panel real: las observaciones internas desde la ficha. */
+export function updateCustomerNotes(ov: DemoOverlay, view: DemoDataset, _ctx: Ctx, id: string, notes: string): DemoCustomer {
+  const cur = indexOf(view).customersById.get(id);
+  if (!cur) throw new DemoError("CUSTOMER_NOT_FOUND");
+  const clean = notes.trim().slice(0, 2000);
+  const next = { ...cur, notes: clean === "" ? null : clean };
+  putEntity(ov, "customers", next);
+  return next;
 }
 
 export function updateCustomer(ov: DemoOverlay, view: DemoDataset, _ctx: Ctx, id: string, input: CustomerInput): DemoCustomer {
@@ -104,7 +114,7 @@ export function createManualBooking(ov: DemoOverlay, view: DemoDataset, ctx: Ctx
   const court = indexOf(view).courtsById.get(input.courtId);
   if (!court) throw new DemoError("COURT_NOT_FOUND");
   const start = new Date(input.startsAt);
-  const slot = validateSlot(court, view.tenant.timezone, start, input.durationMinutes, ctx.now);
+  const slot = validateSlot(court, view.tenant.timezone, start, input.durationMinutes, ctx.now, 0, exceptionsFor(view, court.id));
   if (findConflict(view, court.id, slot.startsAt.getTime(), slot.startsAt.getTime() + input.durationMinutes * 60_000, ctx.now, { extra })) throw new DemoError("SLOT_UNAVAILABLE");
   const customer = resolveCustomer(ov, view, ctx, input.customer);
   const price = priceFor(court, slot, input.durationMinutes);
@@ -147,7 +157,7 @@ export function rescheduleBooking(ov: DemoOverlay, view: DemoDataset, ctx: Ctx, 
   const court = ix.courtsById.get(to.courtId ?? b.courtId);
   if (!court) throw new DemoError("COURT_NOT_FOUND");
   const duration = to.durationMinutes ?? b.durationMinutes;
-  const slot = validateSlot(court, view.tenant.timezone, new Date(to.startsAt), duration, ctx.now);
+  const slot = validateSlot(court, view.tenant.timezone, new Date(to.startsAt), duration, ctx.now, 0, exceptionsFor(view, court.id));
   const endMs = slot.startsAt.getTime() + duration * 60_000;
   if (findConflict(view, court.id, slot.startsAt.getTime(), endMs, ctx.now, { exclude: b.id })) throw new DemoError("SLOT_UNAVAILABLE");
   const price = priceFor(court, slot, duration);
@@ -267,7 +277,7 @@ export function previewSeries(view: DemoDataset, ctx: Ctx, input: SeriesInput): 
     let status: Occurrence["status"];
     if (startsAt.getTime() <= ctx.now.getTime()) status = "past";
     else {
-      try { validateSlot(court, tz, startsAt, input.durationMinutes, ctx.now); status = findConflict(view, court.id, startsAt.getTime(), startsAt.getTime() + input.durationMinutes * 60_000, ctx.now) ? "taken" : "ok"; }
+      try { validateSlot(court, tz, startsAt, input.durationMinutes, ctx.now, 0, exceptionsFor(view, court.id)); status = findConflict(view, court.id, startsAt.getTime(), startsAt.getTime() + input.durationMinutes * 60_000, ctx.now) ? "taken" : "ok"; }
       catch { status = "closed"; }
     }
     return { date, startsAt: iso(startsAt), status };
@@ -326,7 +336,7 @@ export type CourtInput = {
 function validateCourt(view: DemoDataset, i: CourtInput, selfId?: string) {
   const name = clean(i.name);
   if (name.length < 2 || name.length > 60) throw new DemoError("VALIDATION_ERROR", { field: "name" });
-  if (view.courts.some((c) => c.id !== selfId && c.name.toLowerCase() === name.toLowerCase())) throw new DemoError("COURT_NAME_TAKEN");
+  void selfId; // El producto real no exige nombres únicos de cancha.
   const durations = i.allowedDurations ?? [60];
   if (!durations.length || durations.some((d) => !Number.isInteger(d) || d < 15 || d > 720)) throw new DemoError("INVALID_DURATION");
   const step = i.slotStepMinutes ?? Math.min(...durations);
@@ -398,10 +408,9 @@ export function setDeposit(ov: DemoOverlay, view: DemoDataset, _ctx: Ctx, type: 
   void view;
 }
 
+/** Desactivar (igual que el producto real): deja de ofrecer turnos nuevos; las reservas existentes y el historial se conservan. */
 export function archiveCourt(ov: DemoOverlay, view: DemoDataset, ctx: Ctx, id: string): DemoCourt {
   const cur = mustCourt(view, id);
-  const future = (indexOf(view).occupyingByCourt.get(id) ?? []).some((b) => Date.parse(b.endsAt) > ctx.now.getTime() && blocks(b, ctx.now) && b.status !== "COMPLETED" && b.status !== "NO_SHOW");
-  if (future) throw new DemoError("COURT_HAS_FUTURE_BOOKINGS");
   const next = { ...cur, isActive: false, archivedAt: iso(ctx.now) };
   putEntity(ov, "courts", next);
   return next;
@@ -410,10 +419,98 @@ export function archiveCourt(ov: DemoOverlay, view: DemoDataset, ctx: Ctx, id: s
 export function restoreCourt(ov: DemoOverlay, view: DemoDataset, _ctx: Ctx, id: string): DemoCourt {
   const cur = indexOf(view).courtsById.get(id);
   if (!cur) throw new DemoError("COURT_NOT_FOUND");
-  if (view.courts.some((c) => c.id !== id && c.isActive && c.name.toLowerCase() === cur.name.toLowerCase())) throw new DemoError("COURT_NAME_TAKEN");
   const next = { ...cur, isActive: true, archivedAt: null };
   putEntity(ov, "courts", next);
   return next;
+}
+
+/** Borrado físico SOLO si nunca tuvo reservas (igual que el producto real). Con historial: desactivar. */
+export function deleteCourt(ov: DemoOverlay, view: DemoDataset, _ctx: Ctx, id: string): void {
+  if (!indexOf(view).courtsById.has(id)) throw new DemoError("COURT_NOT_FOUND");
+  if (view.bookings.some((b) => b.courtId === id) || view.series.some((x) => x.courtId === id)) throw new DemoError("COURT_HAS_HISTORY");
+  removeEntity(ov, "courts", id);
+  for (const e of view.exceptions) if (e.courtId === id) removeEntity(ov, "exceptions", e.id);
+  for (const bl of view.blocks) if (bl.courtId === id) removeEntity(ov, "blocks", bl.id);
+}
+
+/** Mueve una cancha una posición en el orden de la página pública y el panel (igual que el real: renumera 0..n-1). */
+export function moveCourt(ov: DemoOverlay, view: DemoDataset, _ctx: Ctx, id: string, direction: "up" | "down"): void {
+  const list = [...view.courts].sort((a, b) => a.sortOrder - b.sortOrder || a.name.localeCompare(b.name));
+  const i = list.findIndex((c) => c.id === id);
+  if (i < 0) throw new DemoError("COURT_NOT_FOUND");
+  const j = direction === "up" ? i - 1 : i + 1;
+  if (j >= 0 && j < list.length) [list[i], list[j]] = [list[j]!, list[i]!];
+  list.forEach((c, k) => { if (c.sortOrder !== k) putEntity(ov, "courts", { ...c, sortOrder: k }); });
+}
+
+// ------------------------------------------------ Feriados, días especiales y bloqueos (igual que el panel real)
+
+export type ScheduleConflicts = { count: number; sample: { code: string; startsAt: string; courtName: string }[] };
+
+/** Reservas futuras activas (pendientes o confirmadas) que quedaron FUERA del horario vigente. No las modifica. */
+export function bookingsOutsideSchedule(view: DemoDataset, courtIds: string[] | null, now: Date): ScheduleConflicts {
+  const tz = view.tenant.timezone;
+  const out: ScheduleConflicts["sample"] = [];
+  let count = 0;
+  for (const b of indexOf(view).sorted) {
+    if ((b.status !== "PENDING" && b.status !== "CONFIRMED") || Date.parse(b.endsAt) <= now.getTime()) continue;
+    if (courtIds && !courtIds.includes(b.courtId)) continue;
+    const court = indexOf(view).courtsById.get(b.courtId);
+    if (!court) continue;
+    const s = Date.parse(b.startsAt), e = Date.parse(b.endsAt);
+    const local = localMidnight(b.operatingDate, tz)!;
+    let inside = false;
+    for (const d of [b.operatingDate, local.minus({ days: 1 }).toISODate()!]) {
+      const m = localMidnight(d, tz)!.toMillis();
+      if (windowsOn(view, court, d).some((w) => m + w.openMinute * 60_000 <= s && e <= m + w.closeMinute * 60_000)) { inside = true; break; }
+    }
+    if (!inside) { count += 1; if (out.length < 5) out.push({ code: b.code, startsAt: b.startsAt, courtName: court.name }); }
+  }
+  return { count, sample: out };
+}
+
+export type ExceptionInput = { courtId: string | null; date: string; kind: "CLOSED" | "SPECIAL_HOURS"; openMinute: number | null; closeMinute: number | null; reason: string };
+
+export function createException(ov: DemoOverlay, view: DemoDataset, ctx: Ctx, input: ExceptionInput): { id: string; conflicts: ScheduleConflicts } {
+  const reason = input.reason.trim();
+  if (reason.length < 2 || reason.length > 200 || !localMidnight(input.date, view.tenant.timezone)) throw new DemoError("VALIDATION_ERROR");
+  const okHours = input.kind === "CLOSED"
+    ? input.openMinute === null && input.closeMinute === null
+    : input.openMinute !== null && input.closeMinute !== null && input.openMinute >= 0 && input.openMinute <= 1439 && input.closeMinute > input.openMinute && input.closeMinute <= input.openMinute + 1440 && input.closeMinute <= 2880;
+  if (!okHours) throw new DemoError("VALIDATION_ERROR", { field: "hours" }, "Horario especial inválido");
+  if (input.courtId && !indexOf(view).courtsById.get(input.courtId)?.isActive) throw new DemoError("COURT_NOT_FOUND");
+  if (view.exceptions.length >= 1000) throw new DemoError("LIMIT_REACHED");
+  const id = nextId(ov, "ex");
+  const ex = { id, courtId: input.courtId, date: input.date, kind: input.kind, openMinute: input.openMinute, closeMinute: input.closeMinute, reason };
+  putEntity(ov, "exceptions", ex);
+  void ctx;
+  return { id, conflicts: bookingsOutsideSchedule({ ...view, exceptions: [...view.exceptions, ex] }, input.courtId ? [input.courtId] : null, ctx.now) };
+}
+
+export function deleteException(ov: DemoOverlay, view: DemoDataset, _ctx: Ctx, id: string): void {
+  if (!view.exceptions.some((e) => e.id === id)) throw new DemoError("NOT_FOUND");
+  removeEntity(ov, "exceptions", id);
+}
+
+export type BlockInput = { courtId: string; startsAt: Date; endsAt: Date; reason: string };
+
+export function createBlock(ov: DemoOverlay, view: DemoDataset, ctx: Ctx, input: BlockInput): DemoBlock {
+  const reason = input.reason.trim();
+  if (reason.length < 2 || reason.length > 200) throw new DemoError("VALIDATION_ERROR");
+  if (!(input.endsAt > input.startsAt)) throw new DemoError("VALIDATION_ERROR");
+  if (input.endsAt <= ctx.now) throw new DemoError("SLOT_IN_PAST");
+  if (input.endsAt.getTime() - input.startsAt.getTime() > 31 * 86_400_000) throw new DemoError("VALIDATION_ERROR");
+  const court = indexOf(view).courtsById.get(input.courtId);
+  if (!court || !court.isActive) throw new DemoError("COURT_NOT_FOUND");
+  if (findConflict(view, court.id, input.startsAt.getTime(), input.endsAt.getTime(), ctx.now)) throw new DemoError("BLOCK_CONFLICT");
+  const block: DemoBlock = { id: nextId(ov, "bl"), courtId: court.id, startsAt: iso(input.startsAt), endsAt: iso(input.endsAt), reason, createdAt: iso(ctx.now) };
+  putEntity(ov, "blocks", block);
+  return block;
+}
+
+export function deleteBlock(ov: DemoOverlay, view: DemoDataset, _ctx: Ctx, id: string): void {
+  if (!view.blocks.some((b) => b.id === id)) throw new DemoError("NOT_FOUND");
+  removeEntity(ov, "blocks", id);
 }
 
 export { depositOf };

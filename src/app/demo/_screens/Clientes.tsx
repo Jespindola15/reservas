@@ -2,28 +2,14 @@
 
 import { useState } from "react";
 import { formatMoney } from "@/modules/booking/pricing";
-import { createCustomer, type CustomerInput } from "@/demo/domain/mutations";
 import { findDuplicates, listCustomersView } from "@/demo/domain/selectors";
 import { useDemo } from "../_state/DemoProvider";
 import { useQuery } from "../_state/useQuery";
-import { BASE, Link, Modal, Pager, ActionForm, ui, useFmt } from "../_ui/kit";
-
-export function CustomerFields({ c }: { c?: Partial<CustomerInput> }) {
-  return (
-    <div className={ui.stack}>
-      <label className={ui.field}><span className={ui.label}>Nombre y apellido</span><input className={ui.input} name="name" defaultValue={c?.name ?? ""} required minLength={2} maxLength={80} /></label>
-      <label className={ui.field}><span className={ui.label}>Teléfono (ficticio)</span><input className={ui.input} name="phone" defaultValue={c?.phone ?? ""} required minLength={6} maxLength={30} placeholder="Ej.: DEMO 4821" /></label>
-      <label className={ui.field}><span className={ui.label}>Email (opcional)</span><input className={ui.input} name="email" type="email" defaultValue={c?.email ?? ""} maxLength={254} placeholder="nombre@example.com" /></label>
-      <label className={ui.field}><span className={ui.label}>Observaciones internas</span><textarea className={ui.textarea} name="notes" maxLength={2000} defaultValue={c?.notes ?? ""} /></label>
-    </div>
-  );
-}
-export const readCustomer = (fd: FormData): CustomerInput => ({ name: String(fd.get("name") ?? ""), phone: String(fd.get("phone") ?? ""), email: String(fd.get("email") ?? ""), notes: String(fd.get("notes") ?? "") });
+import { BASE, Link, Pager, ui, useFmt } from "../_ui/kit";
 
 export function Clientes() {
-  const { view, now, run } = useDemo();
+  const { view, now } = useDemo();
   const [q, setQ] = useQuery();
-  const [open, setOpen] = useState(false);
   const sp = { q: q.get("q") ?? "", filtro: q.get("filtro") ?? "all", page: Number(q.get("page") ?? 1) || 1 };
   const { dt } = useFmt(view.tenant.timezone, view.tenant.currency);
   const data = listCustomersView(view, { q: sp.q, filtro: sp.filtro, page: sp.page }, now);
@@ -36,7 +22,6 @@ export function Clientes() {
     <>
       <header className={ui.pageHeader}>
         <div><p className={ui.eyebrow}>Gestión</p><h1>Clientes</h1></div>
-        <button type="button" className={ui.button} onClick={() => setOpen(true)}>+ Nuevo cliente</button>
       </header>
       <form className={ui.toolbar} role="search" onSubmit={(e) => { e.preventDefault(); setQ({ q: shown.trim(), page: null }); setText(null); }}>
         <label className="sr-only" htmlFor="q">Buscar cliente</label>
@@ -90,13 +75,6 @@ export function Clientes() {
           </ul>
         </section>
       ) : null}
-
-      <Modal open={open} onClose={() => setOpen(false)} title="Nuevo cliente">
-        <ActionForm submitLabel="Crear cliente" className={ui.stack}
-          onSubmit={async (fd) => { const r = await run((ov, v, c) => createCustomer(ov, v, c, readCustomer(fd)), "Cliente creado."); if (r.ok) { setOpen(false); return null; } return { ok: false, message: r.error }; }}>
-          <CustomerFields />
-        </ActionForm>
-      </Modal>
     </>
   );
 }

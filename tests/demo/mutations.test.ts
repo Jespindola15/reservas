@@ -19,7 +19,7 @@ function freeSlot(view: DemoDataset, n = 0, from = "2026-12-12", duration?: numb
   const court = view.courts.filter((c) => c.isActive)[n]!;
   for (let i = 0; i < 40; i++) {
     const date = new Date(Date.parse(`${from}T12:00:00Z`) + i * 86_400_000).toISOString().slice(0, 10);
-    const s = daySlots(view, court, date, ctx.now, duration).find((x) => !x.booking && !x.past);
+    const s = daySlots(view, court, date, ctx.now, duration).find((x) => !x.booking && !x.block && !x.past);
     if (s) return { court, slot: s, startsAt: s.startsAt.toISOString(), duration: duration ?? court.allowedDurations[0]! };
   }
   throw new Error("sin turnos libres");
@@ -232,10 +232,9 @@ describe("clientes y canchas", () => {
     expect(u.view.customers.find((x) => x.id === c.id)!.name).toBe("Nombre Nuevo");
     expect(u.view.bookings.find((x) => x.id === b.id)!.customerName).toBe("Nombre Nuevo");
   });
-  it("canchas: alta, edición, horarios inválidos, archivar con reservas futuras, archivar/restaurar", async () => {
+  it("canchas: alta, edición, horarios inválidos, desactivar/activar, eliminar solo sin historial y reordenar", async () => {
     const s = store();
     const { result: ct } = await run(s, (ov, v) => A.createCourt(ov, v, ctx, { name: "Pádel 9", sport: "PADEL", allowedDurations: [60, 90], basePrice: 3_000_000 }));
-    await fails(run(s, (ov, v) => A.createCourt(ov, v, ctx, { name: "pádel 9", sport: "PADEL" })), "COURT_NAME_TAKEN");
     await run(s, (ov, v) => A.updateCourt(ov, v, ctx, ct.id, { name: "Pádel 9 Pro", sport: "PADEL", allowedDurations: [60, 90], basePrice: 3_500_000 }));
     await fails(run(s, (ov, v) => A.setCourtSchedule(ov, v, ctx, ct.id, [{ weekday: 1, openMinute: 600, closeMinute: 600 }])), "SCHEDULE_INVALID");
     await fails(run(s, (ov, v) => A.setCourtSchedule(ov, v, ctx, ct.id, [{ weekday: 1, openMinute: 600, closeMinute: 800 }, { weekday: 1, openMinute: 700, closeMinute: 900 }])), "SCHEDULE_INVALID");
@@ -245,14 +244,25 @@ describe("clientes y canchas", () => {
     const slot = daySlots(v1, c9, "2026-12-15", ctx.now, 60).find((x) => !x.booking)!;
     expect(slot.price).toBe(3_500_000);
     await run(s, (ov, v) => A.createManualBooking(ov, v, ctx, { courtId: ct.id, startsAt: slot.startsAt, durationMinutes: 60, customer: cust }));
-    await fails(run(s, (ov, v) => A.archiveCourt(ov, v, ctx, ct.id)), "COURT_HAS_FUTURE_BOOKINGS");
-    const vb = s.getSnapshot().dataset.bookings.find((b) => b.courtId === ct.id)!;
-    await run(s, (ov, v) => A.changeBookingStatus(ov, v, ctx, vb.id, "CANCELLED"));
+    // Igual que el producto real: desactivar no exige cancelar reservas; se conservan y la cancha deja de ofrecer turnos.
     const ar = await run(s, (ov, v) => A.archiveCourt(ov, v, ctx, ct.id));
     expect(ar.result.isActive).toBe(false);
+    expect(ar.view.bookings.filter((b) => b.courtId === ct.id)).toHaveLength(1);
     await fails(run(s, (ov, v) => A.createManualBooking(ov, v, ctx, { courtId: ct.id, startsAt: slot.startsAt, durationMinutes: 60, customer: cust })), "COURT_NOT_FOUND");
     const rs = await run(s, (ov, v) => A.restoreCourt(ov, v, ctx, ct.id));
     expect(rs.result).toMatchObject({ isActive: true, archivedAt: null });
+    // Con historial no se puede eliminar; sin historial sí.
+    await fails(run(s, (ov, v) => A.deleteCourt(ov, v, ctx, ct.id)), "COURT_HAS_HISTORY");
+    const { result: vacia } = await run(s, (ov, v) => A.createCourt(ov, v, ctx, { name: "Cancha vacía", sport: "FOOTBALL_5" }));
+    const del = await run(s, (ov, v) => A.deleteCourt(ov, v, ctx, vacia.id));
+    expect(del.view.courts.some((c) => c.id === vacia.id)).toBe(false);
+    // Reordenar: sube una posición y renumera.
+    const order = (v: DemoDataset) => [...v.courts].sort((a, b) => a.sortOrder - b.sortOrder).map((c) => c.id);
+    const before = order(s.getSnapshot().dataset);
+    const moved = await run(s, (ov, v) => A.moveCourt(ov, v, ctx, before[3]!, "up"));
+    const after = order(moved.view);
+    expect(after[2]).toBe(before[3]);
+    expect(after[3]).toBe(before[2]);
   });
   it("las acciones fallidas no persisten nada (overlay intacto)", async () => {
     const s = store();

@@ -5,12 +5,12 @@ import { DateTime } from "luxon";
 import { BookingStates } from "@/components/status/BookingStates";
 import { canSettle, OPERATIONAL_LABEL, type Financial, type OperationalKey } from "@/modules/booking/states";
 import { formatMoney } from "@/modules/booking/pricing";
-import { localDateTimeToInstant, localMidnight, minutesToHHMM, todayIn, windowsForDate } from "@/modules/booking/time";
+import { localDateTimeToInstant, localMidnight, minutesToHHMM, todayIn } from "@/modules/booking/time";
 import { createManualBooking, rescheduleBooking, settleBalance } from "@/demo/domain/mutations";
-import { blocks } from "@/demo/domain/availability";
+import { blocks, windowsOn } from "@/demo/domain/availability";
 import { bookingFinancial, bookingOperational, paidTotals } from "@/demo/domain/finance";
 import { indexOf } from "@/demo/domain/view-index";
-import type { DemoBooking, DemoCourt, DemoDataset } from "@/demo/types";
+import type { DemoBlock, DemoBooking, DemoCourt, DemoDataset } from "@/demo/types";
 import { useDemo } from "../_state/DemoProvider";
 import { useQuery } from "../_state/useQuery";
 import styles from "../_ui/calendar.module.css";
@@ -136,9 +136,21 @@ export function Calendario() {
   );
 }
 
-function windowsOf(c: DemoCourt, date: string, tz: string) {
-  const wd = DateTime.fromISO(date, { zone: tz }).weekday;
-  return windowsForDate(date, wd, c.schedule, []);
+/** Franjas del día de una cancha, considerando feriados y días especiales. */
+function windowsOf(view: DemoDataset, c: DemoCourt, date: string) {
+  return windowsOn(view, c, date);
+}
+
+/** Motivo de cierre si TODAS las canchas activas están cerradas ese día por un feriado/cierre. */
+function closedReason(view: DemoDataset, date: string): string | null {
+  const ex = view.exceptions.find((e) => e.date === date && e.kind === "CLOSED" && e.courtId === null);
+  if (!ex) return null;
+  return view.courts.filter((c) => c.isActive).every((c) => windowsOn(view, c, date).length === 0) ? ex.reason : null;
+}
+
+function blocksOf(view: DemoDataset, courtId: string, date: string, tz: string): DemoBlock[] {
+  const m = localMidnight(date, tz)!.toMillis();
+  return (indexOf(view).blocksByCourt.get(courtId) ?? []).filter((b) => Date.parse(b.startsAt) < m + 2 * 86_400_000 && Date.parse(b.endsAt) > m);
 }
 
 function DayAgenda({ view, now, courts, date, qs, selected, rows }: { view: DemoDataset; now: Date; courts: DemoCourt[]; date: string; qs: (o: Record<string, string | undefined | null>) => string; selected?: string; rows: Row[] }) {
@@ -148,12 +160,13 @@ function DayAgenda({ view, now, courts, date, qs, selected, rows }: { view: Demo
   const minuteOf = (iso: string) => Math.round((Date.parse(iso) - midnight.toMillis()) / 60_000);
   const nowMin = Math.round((now.getTime() - midnight.toMillis()) / 60_000);
   const items = [...rows].sort((a, b) => (a.b.startsAt < b.b.startsAt ? -1 : 1));
-  type S = { m: number; state: "free" | "busy" | "past"; r?: Row };
+  type S = { m: number; state: "free" | "busy" | "blocked" | "past"; r?: Row };
   const slotsFor = (c: DemoCourt): S[] => {
     const out: S[] = [];
-    for (const w of windowsOf(c, date, tz)) for (let m = w.openMinute; m + 60 <= w.closeMinute; m += 60) {
+    for (const w of windowsOf(view, c, date)) for (let m = w.openMinute; m + 60 <= w.closeMinute; m += 60) {
       const r = items.find((x) => x.b.courtId === c.id && minuteOf(x.b.startsAt) < m + 60 && minuteOf(x.b.endsAt) > m);
-      out.push({ m, r, state: r ? "busy" : m < nowMin ? "past" : "free" });
+      const blocked = blocksOf(view, c.id, date, tz).some((b) => minuteOf(b.startsAt) < m + 60 && minuteOf(b.endsAt) > m);
+      out.push({ m, r, state: r ? "busy" : blocked ? "blocked" : m < nowMin ? "past" : "free" });
     }
     return out;
   };
@@ -185,7 +198,7 @@ function DayAgenda({ view, now, courts, date, qs, selected, rows }: { view: Demo
                   <li key={x.m}><Link className={`${styles.hourCell} ${styles.hourFree}`} href={qs({ nueva: "1", court: current.c.id, time: minutesToHHMM(x.m % 1440), date: x.m >= 1440 ? midnight.plus({ days: 1 }).toISODate()! : date })} aria-label={`Reservar ${current.c.name} a las ${hh}`}>
                     <span className={styles.hourTime}>{hh}</span><span className={styles.hourWho}>Libre · reservar</span></Link></li>
                 );
-                return <li key={x.m}><span className={`${styles.hourCell} ${styles.hourPast}`}><span className={styles.hourTime}>{hh}</span><span className={styles.hourWho}>Pasado</span></span></li>;
+                return <li key={x.m}><span className={`${styles.hourCell} ${x.state === "blocked" ? styles.hourBlocked : styles.hourPast}`}><span className={styles.hourTime}>{hh}</span><span className={styles.hourWho}>{x.state === "blocked" ? "Bloqueado" : "Pasado"}</span></span></li>;
               })}
             </ul>
           )}
@@ -204,6 +217,19 @@ function DayAgenda({ view, now, courts, date, qs, selected, rows }: { view: Demo
           </ul>
         )}
       </details>
+      {(() => {
+        const dayBlocks = courts.flatMap((c) => blocksOf(view, c.id, date, tz).map((b) => ({ b, c })));
+        return dayBlocks.length ? (
+          <details className={ui.details}>
+            <summary>Bloqueos del día ({dayBlocks.length})</summary>
+            <ul className={ui.list} aria-label="Bloqueos">
+              {dayBlocks.map(({ b, c }) => (
+                <li key={b.id} className={ui.listRow}><Icon name="clock" /><span className={ui.listMain}><strong>{tm(b.startsAt)}–{tm(b.endsAt)}</strong><span className={ui.faint}>{c.name} · {b.reason}</span></span></li>
+              ))}
+            </ul>
+          </details>
+        ) : null;
+      })()}
     </div>
   );
 }
@@ -213,7 +239,7 @@ function DayGrid({ view, now, courts, date, qs, rows, canMove, run }: { view: De
   const { tm } = useFmt(tz, view.tenant.currency);
   const midnight = localMidnight(date, tz)!;
   const minuteOf = (iso: string) => Math.round((Date.parse(iso) - midnight.toMillis()) / 60_000);
-  const wins = courts.map((c) => ({ c, windows: windowsOf(c, date, tz) }));
+  const wins = courts.map((c) => ({ c, windows: windowsOf(view, c, date) }));
   const all = wins.flatMap((w) => w.windows);
   const gridStart = all.length ? Math.floor(Math.min(...all.map((w) => w.openMinute)) / 60) * 60 : 8 * 60;
   const gridEnd = all.length ? Math.ceil(Math.max(...all.map((w) => w.closeMinute)) / 60) * 60 : 24 * 60;
@@ -242,7 +268,8 @@ function DayGrid({ view, now, courts, date, qs, rows, canMove, run }: { view: De
           </div>
           {wins.map(({ c, windows }) => {
             const items = rows.filter((x) => x.b.courtId === c.id);
-            const busy = (s: number, e: number) => items.some((x) => minuteOf(x.b.startsAt) < e && minuteOf(x.b.endsAt) > s);
+            const cBlocks = blocksOf(view, c.id, date, tz);
+            const busy = (s: number, e: number) => items.some((x) => minuteOf(x.b.startsAt) < e && minuteOf(x.b.endsAt) > s) || cBlocks.some((b) => minuteOf(b.startsAt) < e && minuteOf(b.endsAt) > s);
             const free: number[] = [];
             for (const w of windows) for (let m = w.openMinute; m + ROW_MIN <= w.closeMinute; m += ROW_MIN) if (!busy(m, m + ROW_MIN) && m >= nowMin) free.push(m);
             return (
@@ -252,6 +279,14 @@ function DayGrid({ view, now, courts, date, qs, rows, canMove, run }: { view: De
                 {free.map((m) => (
                   <Link key={m} href={qs({ nueva: "1", court: c.id, time: minutesToHHMM(m % 1440), date: m >= 1440 ? midnight.plus({ days: 1 }).toISODate()! : date })} className={styles.freeCell} style={{ top: top(m), height: ROW_PX - 2 }} aria-label={`Reservar ${c.name} a las ${minutesToHHMM(m % 1440)}`}>+ {minutesToHHMM(m % 1440)}</Link>
                 ))}
+                {cBlocks.map((b) => {
+                  const bs = Math.max(gridStart, minuteOf(b.startsAt)), be = Math.min(gridEnd, minuteOf(b.endsAt));
+                  return (
+                    <div key={b.id} className={`${styles.event} ${styles.block}`} style={{ top: top(bs), height: Math.max(ROW_PX, top(be) - top(bs)) - 2 }}>
+                      <strong>Bloqueado</strong><span>{b.reason}</span>
+                    </div>
+                  );
+                })}
                 {items.map((x) => {
                   const b = x.b, s = minuteOf(b.startsAt), e = minuteOf(b.endsAt), mv = canMove && movable(x);
                   return (
@@ -308,9 +343,11 @@ function MonthGrid({ view, date, today, qs, courts, courtFilter, setQ }: { view:
         {cells.map((d, i) => {
           if (!d) return <div key={`e${i}`} className={styles.monthEmpty} aria-hidden />;
           const n = info(d);
+          const closed = closedReason(view, d);
           return (
-            <Link key={d} href={qs({ view: "day", date: d })} className={`${styles.monthDay} ${d === today ? styles.today : ""}`} role="gridcell" aria-label={`${d}: ${n.total} reservas`}>
+            <Link key={d} href={qs({ view: "day", date: d })} className={`${styles.monthDay} ${d === today ? styles.today : ""}`} role="gridcell" aria-label={`${d}: ${n.total} reservas${closed ? ", cerrado" : ""}`}>
               <span className={styles.monthNum}>{Number(d.slice(8))}</span>
+              {closed ? <span className={`${styles.chip} ${styles.block}`}>Cerrado</span> : null}
               {n.confirmed ? <span className={`${styles.chip} ${styles.CONFIRMED}`}>{n.confirmed}</span> : null}
               {n.pending ? <span className={`${styles.chip} ${styles.PENDING}`}>{n.pending} pend.</span> : null}
             </Link>
@@ -336,7 +373,8 @@ function WeekGrid({ view, now, start, qs, courts, courtFilter, today, setQ }: { 
           return (
             <section key={d} className={`${styles.weekDay} ${d === today ? styles.today : ""}`} aria-label={label}>
               <Link href={qs({ view: "day", date: d })} className={styles.weekHead}><span>{label}</span><span className={ui.faint}>{items.length}</span></Link>
-              {items.length === 0 ? <span className={ui.faint}>Sin reservas</span> : null}
+              {closedReason(view, d) ? <span className={`${styles.chip} ${styles.block}`}>{closedReason(view, d)}</span> : null}
+              {items.length === 0 && !closedReason(view, d) ? <span className={ui.faint}>Sin reservas</span> : null}
               {items.map((b) => {
                 const r: Row = { b, state: bookingOperational(b, now), money: bookingFinancial(b, ix.paymentsByBooking.get(b.id)) };
                 return (

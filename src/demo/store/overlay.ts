@@ -1,9 +1,9 @@
 import type { CollectionName, DemoDataset, DemoOverlay, Patch } from "../types";
 
-export const COLLECTIONS: readonly CollectionName[] = ["courts", "customers", "bookings", "payments", "series", "staff", "reviews", "messages"];
+export const COLLECTIONS: readonly CollectionName[] = ["courts", "customers", "bookings", "payments", "series", "staff", "reviews", "messages", "exceptions", "blocks"];
 
 export function emptyOverlay(): DemoOverlay {
-  return { courts: {}, customers: {}, bookings: {}, payments: {}, series: {}, staff: {}, reviews: {}, messages: {}, tenant: null, paymentSettings: null, idSeq: 0 };
+  return { courts: {}, customers: {}, bookings: {}, payments: {}, series: {}, staff: {}, reviews: {}, messages: {}, exceptions: {}, blocks: {}, tenant: null, paymentSettings: null, idSeq: 0 };
 }
 
 export function overlayIsEmpty(ov: DemoOverlay): boolean {
@@ -42,6 +42,8 @@ export function materialize(base: DemoDataset, ov: DemoOverlay): DemoDataset {
     staff: mergeCollection(base.staff, ov.staff),
     reviews: mergeCollection(base.reviews, ov.reviews),
     messages: mergeCollection(base.messages, ov.messages),
+    exceptions: mergeCollection(base.exceptions, ov.exceptions),
+    blocks: mergeCollection(base.blocks, ov.blocks),
   };
 }
 

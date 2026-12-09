@@ -159,6 +159,28 @@ export type DemoMessage = {
   status: "SIMULATED";
 };
 
+/** Feriado, cierre o día con horario especial (igual que `ScheduleException` del producto real). courtId null = todo el complejo. */
+export type DemoException = {
+  id: string;
+  courtId: string | null;
+  /** Día operativo local (YYYY-MM-DD). */
+  date: string;
+  kind: "CLOSED" | "SPECIAL_HOURS";
+  openMinute: number | null;
+  closeMinute: number | null;
+  reason: string;
+};
+
+/** Bloqueo administrativo de una cancha (mantenimiento, evento). Igual que `AvailabilityBlock` del producto real. */
+export type DemoBlock = {
+  id: string;
+  courtId: string;
+  startsAt: string;
+  endsAt: string;
+  reason: string;
+  createdAt: string;
+};
+
 export type DemoMeta = {
   schemaVersion: number;
   seed: number;
@@ -181,10 +203,12 @@ export type DemoDataset = {
   staff: DemoStaff[];
   reviews: DemoReview[];
   messages: DemoMessage[];
+  exceptions: DemoException[];
+  blocks: DemoBlock[];
 };
 
 export type Patch<T> = Record<string, T | null>; // null = eliminado
-export type CollectionName = "courts" | "customers" | "bookings" | "payments" | "series" | "staff" | "reviews" | "messages";
+export type CollectionName = "courts" | "customers" | "bookings" | "payments" | "series" | "staff" | "reviews" | "messages" | "exceptions" | "blocks";
 
 /** Cambios del visitante sobre el dataset base (lo único que se persiste además de la receta). */
 export type DemoOverlay = {
@@ -196,6 +220,8 @@ export type DemoOverlay = {
   staff: Patch<DemoStaff>;
   reviews: Patch<DemoReview>;
   messages: Patch<DemoMessage>;
+  exceptions: Patch<DemoException>;
+  blocks: Patch<DemoBlock>;
   tenant: Partial<DemoTenant> | null;
   paymentSettings: Partial<DemoPaymentSettings> | null;
   /** Contador para ids nuevos del visitante. */

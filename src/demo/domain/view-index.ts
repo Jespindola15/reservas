@@ -1,4 +1,4 @@
-import type { DemoBooking, DemoCourt, DemoCustomer, DemoDataset, DemoPayment } from "../types";
+import type { DemoBlock, DemoBooking, DemoCourt, DemoCustomer, DemoDataset, DemoPayment } from "../types";
 import { OCCUPYING_STATUSES } from "./finance";
 
 export type ViewIndex = {
@@ -13,6 +13,8 @@ export type ViewIndex = {
   bookingsByCustomer: Map<string, DemoBooking[]>;
   /** Todas las reservas ordenadas por inicio. */
   sorted: DemoBooking[];
+  /** Bloqueos por cancha, ordenados por inicio. */
+  blocksByCourt: Map<string, DemoBlock[]>;
 };
 
 const cache = new WeakMap<DemoDataset, ViewIndex>();
@@ -34,11 +36,13 @@ export function indexOf(view: DemoDataset): ViewIndex {
   }
   const paymentsByBooking = new Map<string, DemoPayment[]>();
   for (const p of view.payments) { const a = paymentsByBooking.get(p.bookingId); if (a) a.push(p); else paymentsByBooking.set(p.bookingId, [p]); }
+  const blocksByCourt = new Map<string, DemoBlock[]>();
+  for (const bl of [...view.blocks].sort((a, b) => (a.startsAt < b.startsAt ? -1 : 1))) { const a = blocksByCourt.get(bl.courtId); if (a) a.push(bl); else blocksByCourt.set(bl.courtId, [bl]); }
   const idx: ViewIndex = {
     courtsById: new Map(view.courts.map((c) => [c.id, c])),
     customersById: new Map(view.customers.map((c) => [c.id, c])),
     bookingsById: new Map(view.bookings.map((b) => [b.id, b])),
-    paymentsByBooking, bookingsByDate, occupyingByCourt, bookingsByCustomer, sorted,
+    paymentsByBooking, bookingsByDate, occupyingByCourt, bookingsByCustomer, sorted, blocksByCourt,
   };
   cache.set(view, idx);
   return idx;

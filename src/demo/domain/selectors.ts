@@ -1,6 +1,6 @@
-import { localMidnight, todayIn, weekdayOf, windowsForDate } from "@/modules/booking/time";
+import { localMidnight, todayIn, weekdayOf } from "@/modules/booking/time";
 import type { DemoBooking, DemoCourt, DemoCustomer, DemoDataset } from "../types";
-import { blocks } from "./availability";
+import { blocks, windowsOn } from "./availability";
 import { balanceFor, bookingFinancial, bookingOperational } from "./finance-view";
 import { paidTotals } from "./finance";
 import { indexOf } from "./view-index";
@@ -67,7 +67,7 @@ export function getDashboardView(view: DemoDataset, now: Date) {
   const todays = (ix.bookingsByDate.get(today) ?? []);
   const courts = view.courts.filter((c) => c.isActive).sort((a, b) => a.sortOrder - b.sortOrder || a.name.localeCompare(b.name));
   const occupancy = courts.map((c) => {
-    const windows = windowsForDate(today, weekday, c.schedule, []);
+    const windows = windowsOn(view, c, today);
     const openMinutes = windows.reduce((a, w) => a + (w.closeMinute - w.openMinute), 0);
     const mine = todays.filter((b) => b.courtId === c.id && ["PENDING", "CONFIRMED", "COMPLETED"].includes(b.status));
     const current = mine.find((b) => Date.parse(b.startsAt) <= nowMs && Date.parse(b.endsAt) > nowMs) ?? null;
