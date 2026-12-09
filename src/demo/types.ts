@@ -21,6 +21,8 @@ export type DemoTenant = {
   /** Contacto comercial: pendiente hasta que se confirme un dato oficial. Nunca se inventa. */
   contactPhone: string | null;
   contactEmail: string | null;
+  /** Minutos que dura una solicitud pendiente sin transferencia (reservas online). */
+  pendingExpirationMinutes: number;
 };
 
 export type DemoPaymentSettings = {
@@ -30,7 +32,10 @@ export type DemoPaymentSettings = {
   bankName: string;
   transferWindowMinutes: number;
   reviewWindowMinutes: number;
-  depositPercent: number;
+  /** Igual que el producto real: NONE | PERCENT | FIXED | FULL. */
+  depositType: "NONE" | "PERCENT" | "FIXED" | "FULL";
+  /** PERCENT: 1–100. FIXED: centavos. */
+  depositValue: number;
   instructions: string;
 };
 
@@ -111,6 +116,8 @@ export type DemoPayment = {
   note: string | null;
   paidAt: string;
   recordedBy: string | null;
+  /** Clave de la operación (evita duplicar un cobro si se reenvía el formulario). */
+  idempotencyKey?: string;
 };
 
 export type DemoSeries = {

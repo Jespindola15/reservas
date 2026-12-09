@@ -34,6 +34,6 @@ Volver otro día **no** cambia `baseDate`; el reinicio sí (toma la fecha actual
 ## Pruebas
 
 ```
-npx vitest run -c vitest.demo.config.mts
+npm run test:demo
 ```
 (No usan base de datos ni `.env`.)

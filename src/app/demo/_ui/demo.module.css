@@ -1,0 +1,36 @@
+/* Estilos propios de la demo (barra, bienvenida, calendario). Todo el resto usa ui.module.css / shell.module.css reales. */
+.bar, .frame, .hero { --demo-bar-h: 38px; }
+
+.bar {
+  position: fixed; inset: 0 0 auto 0; z-index: 55; height: var(--demo-bar-h); display: flex; align-items: center; gap: var(--sp-2);
+  padding: 0 var(--sp-3); background: #1a2300; border-bottom: 1px solid rgb(160 248 2 / 35%); color: var(--text); font-size: var(--fs-sm);
+}
+.barTag { display: inline-flex; align-items: center; gap: 6px; font-weight: 750; letter-spacing: 0.04em; color: var(--lime); white-space: nowrap; font-size: var(--fs-xs); }
+.barTag i { width: 8px; height: 8px; border-radius: 50%; background: var(--lime); box-shadow: 0 0 0 3px rgb(160 248 2 / 20%); }
+.barSpacer { flex: 1; }
+.barBtn { display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 10px; border-radius: 8px; border: 1px solid rgb(160 248 2 / 30%); background: transparent; color: var(--text); font: inherit; font-size: var(--fs-xs); font-weight: 600; cursor: pointer; text-decoration: none; white-space: nowrap; }
+.barBtn:hover { background: rgb(160 248 2 / 12%); }
+.barBtn:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+.barBtnDanger { border-color: rgb(255 122 122 / 45%); }
+@media (max-width: 640px) { .barLabel { display: none; } .barTag span { display: none; } .barTag::after { content: "DEMO"; } .barBtn { padding: 0 8px; } }
+
+/* Desplaza el shell real (sidebar fija, barra superior, menú) por debajo de la barra de demostración. Solo dentro de .frame. */
+.frame { padding-top: var(--demo-bar-h); }
+.frame aside[aria-label="Navegación principal"] { top: var(--demo-bar-h); }
+.frame > div > header { top: var(--demo-bar-h); }
+
+.notice { margin: 0 0 var(--sp-4); }
+
+/* Bienvenida */
+.hero { min-height: 100dvh; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: var(--sp-6); padding: calc(var(--sp-8) + var(--demo-bar-h)) var(--sp-4) var(--sp-8); text-align: center; background: radial-gradient(900px 420px at 50% -10%, rgb(160 248 2 / 10%), transparent 70%), var(--bg); }
+.heroLogo { color: var(--text); }
+.heroTitle { margin: 0; font-size: clamp(2rem, 6vw, 3.4rem); line-height: 1.05; letter-spacing: -0.03em; font-weight: 800; max-width: 18ch; }
+.heroText { margin: 0; max-width: 52ch; color: var(--text-muted); font-size: clamp(1rem, 2.4vw, 1.15rem); }
+.heroActions { display: flex; flex-wrap: wrap; gap: var(--sp-3); justify-content: center; }
+.heroNote { margin: 0; color: var(--text-faint); font-size: var(--fs-sm); }
+.heroVenue { display: inline-flex; align-items: center; gap: 8px; padding: 6px 12px; border: 1px solid var(--border-strong); border-radius: 999px; color: var(--text-muted); font-size: var(--fs-sm); }
+
+/* Diálogos propios (reiniciar) */
+.scrim { position: fixed; inset: 0; z-index: 80; display: grid; place-items: center; padding: var(--sp-4); background: rgb(0 0 0 / 62%); }
+.sheet { width: min(100%, 440px); background: var(--surface); border: 1px solid var(--border-strong); border-radius: var(--radius-lg); padding: var(--sp-5); box-shadow: var(--shadow-pop); display: flex; flex-direction: column; gap: var(--sp-3); }
+.sheet h2 { margin: 0; font-size: var(--fs-lg); }

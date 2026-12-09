@@ -30,11 +30,11 @@ describe("dataset: contenido pedido", () => {
     expect(archived[0]!.isActive).toBe(false);
   });
 
-  it("250 clientes ficticios con contactos reservados (example.com / 5550)", () => {
+  it("250 clientes ficticios con contactos reservados (example.com / teléfonos DEMO no marcables)", () => {
     expect(ds.customers).toHaveLength(250);
     for (const c of ds.customers) {
       expect(c.email.endsWith("@example.com")).toBe(true);
-      expect(c.phone).toContain("5550");
+      expect(c.phone).toMatch(/^DEMO \d{4}$/); // no es un número marcable
     }
     expect(ds.tenant.contactPhone).toBeNull(); // contacto comercial pendiente: nunca se inventa
     expect(ds.tenant.contactEmail).toBeNull();

@@ -135,17 +135,17 @@ export class DemoStore {
    * Aplica un cambio del visitante. Se serializa con Web Locks (si hay) y SIEMPRE parte del estado más
    * reciente del almacenamiento: así dos pestañas no se pisan. Si `mutator` lanza, no se escribe nada.
    */
-  async commit(mutator: (overlay: DemoOverlay, view: DemoDataset) => void): Promise<DemoSnapshot> {
+  async commit<R = void>(mutator: (overlay: DemoOverlay, view: DemoDataset, ctx: { now: Date }) => R): Promise<{ snapshot: DemoSnapshot; result: R }> {
     return this.withLock(() => {
       this.syncFromStorage();
       const draft = structuredClone(this.persisted.overlay);
-      mutator(draft, this.view);
+      const result = mutator(draft, this.view, { now: this.clock.now() });
       this.persisted = { ...this.persisted, overlay: draft, rev: this.persisted.rev + 1, savedAt: this.clock.now().toISOString(), writerId: this.writerId };
       this.rebuild();
       this.write();
       if (!this.locks && !this.memoryOnly) this.verifyWrite();
       this.afterWrite();
-      return this.getSnapshot();
+      return { snapshot: this.getSnapshot(), result };
     });
   }
 

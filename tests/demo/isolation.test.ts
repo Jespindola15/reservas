@@ -16,7 +16,7 @@ const ALLOWED_MODULES = [
   "payments/provider",
 ];
 /** Paquetes externos admitidos en el código que corre en el navegador de la demo. */
-const ALLOWED_PACKAGES = new Set(["react", "react-dom", "luxon", "zod", "fflate", "next/link", "next/navigation", "next/image", "next/font/google", "next/font/local"]);
+const ALLOWED_PACKAGES = new Set(["react", "react-dom", "luxon", "zod", "fflate", "lucide-react", "next", "next/link", "next/navigation", "next/image", "next/font/google", "next/font/local"]);
 /** Prefijos de rutas dentro de src que la demo puede tocar (transitivamente). */
 const ALLOWED_SRC = [
   ...ALLOWED_MODULES.map((m) => `src/modules/${m}`),

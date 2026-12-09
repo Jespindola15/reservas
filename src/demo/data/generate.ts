@@ -1,4 +1,5 @@
 import { resolvePrice } from "@/modules/booking/pricing";
+import { amountDueFor } from "../domain/rules";
 import { generateSlots, localMidnight, todayIn } from "@/modules/booking/time";
 import {
   DEMO_CURRENCY, DEMO_DEFAULT_SEED, DEMO_FUTURE_DAYS, DEMO_HISTORY_DAYS, DEMO_SCHEMA_VERSION, DEMO_TIMEZONE,
@@ -15,7 +16,7 @@ import { createRng, type Rng } from "./prng";
 
 const TZ = DEMO_TIMEZONE;
 const ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
-const DEPOSIT_PERCENT = 30;
+const DEPOSIT = { type: "PERCENT", value: 30 } as const;
 const pesos = (n: number) => n * 100;
 
 /** Clave de contacto idéntica a `customerContactKey` de producción (la prueba de paridad lo verifica). */
@@ -73,7 +74,7 @@ function buildCustomers(rng: Rng, count: number): DemoCustomer[] {
     const [first, last] = combos[i]!;
     const n = String(i + 1).padStart(3, "0");
     const email = `${stripAccents(first!).toLowerCase()}.${stripAccents(last!).toLowerCase()}${n}@example.com`;
-    const phone = `+54 9 11 5550-${String(1000 + i * 37 % 9000).padStart(4, "0")}`;
+    const phone = `DEMO ${String(1000 + i * 37 % 9000).padStart(4, "0")}`;
     out.push({ id: `cu-${n}`, contactKey: demoContactKey(email, phone), name: `${first} ${last}`, phone, email, notes: null, createdAt: "" });
   }
   return out;
@@ -154,7 +155,7 @@ export function generateDataset(opts: GenerateOptions = {}): DemoDataset {
     const leadH = source === "ONLINE" ? r.int(2, 96) : r.int(0, 72);
     let createdAt = plusMinutes(slot.startsAt, -leadH * 60 - r.int(0, 59));
     if (createdAt > baseNow) createdAt = plusMinutes(baseNow, -r.int(5, 600));
-    const due = price === null ? null : Math.round((price * DEPOSIT_PERCENT) / 100 / 100) * 100;
+    const due = amountDueFor(price, DEPOSIT.type, DEPOSIT.value);
 
     let status: DemoBookingStatus;
     if (finished || (!future)) {
@@ -332,11 +333,11 @@ export function generateDataset(opts: GenerateOptions = {}): DemoDataset {
       name: "Arena Norte — Complejo Deportivo", slug: "arena-norte", timezone: TZ, currency: DEMO_CURRENCY,
       address: "Av. Ejemplo 1234", city: "Ciudad Demo",
       description: "Complejo ficticio con cuatro canchas de pádel, dos de fútbol 5 y una de fútbol 7, pensado para que conozcas TURNUP.",
-      contactPhone: null, contactEmail: null,
+      contactPhone: null, contactEmail: null, pendingExpirationMinutes: 60,
     },
     paymentSettings: {
       alias: "arena.norte.demo", cbuCvu: "0000000000000000000000", holderName: "Arena Norte (DEMO)", bankName: "Banco Ficticio",
-      transferWindowMinutes: settings.transferWindowMinutes, reviewWindowMinutes: settings.reviewWindowMinutes, depositPercent: DEPOSIT_PERCENT,
+      transferWindowMinutes: settings.transferWindowMinutes, reviewWindowMinutes: settings.reviewWindowMinutes, depositType: DEPOSIT.type, depositValue: DEPOSIT.value,
       instructions: "Datos ficticios: no realices ninguna transferencia bancaria.",
     },
     courts, customers, bookings, payments, series,
