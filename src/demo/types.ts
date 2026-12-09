@@ -1,0 +1,207 @@
+import type { PriceRule } from "@/modules/booking/pricing";
+import type { ScheduleRule } from "@/modules/booking/time";
+
+/** Todos los instantes viajan como ISO-8601 UTC (JSON-seguros). Dinero SIEMPRE en centavos enteros. */
+export type DemoSport = "PADEL" | "FOOTBALL_5" | "FOOTBALL_7";
+export type DemoBookingStatus = "PENDING" | "CONFIRMED" | "CANCELLED" | "REJECTED" | "COMPLETED" | "NO_SHOW" | "EXPIRED";
+export type DemoPaymentStatus = "NOT_REQUIRED" | "AWAITING_TRANSFER" | "TRANSFER_REPORTED" | "VERIFIED" | null;
+export type DemoPaymentKind = "DEPOSIT" | "PAYMENT" | "REFUND";
+export type DemoPaymentMethod = "CASH" | "TRANSFER" | "CARD" | "MERCADOPAGO_MANUAL" | "OTHER";
+export type DemoSeriesStatus = "ACTIVE" | "ENDED" | "CANCELLED";
+export type DemoRole = "OWNER" | "ADMIN" | "STAFF";
+
+export type DemoTenant = {
+  name: string;
+  slug: string;
+  timezone: string;
+  currency: string;
+  address: string;
+  city: string;
+  description: string;
+  /** Contacto comercial: pendiente hasta que se confirme un dato oficial. Nunca se inventa. */
+  contactPhone: string | null;
+  contactEmail: string | null;
+};
+
+export type DemoPaymentSettings = {
+  alias: string;
+  cbuCvu: string;
+  holderName: string;
+  bankName: string;
+  transferWindowMinutes: number;
+  reviewWindowMinutes: number;
+  depositPercent: number;
+  instructions: string;
+};
+
+export type DemoCourt = {
+  id: string;
+  name: string;
+  sport: DemoSport;
+  description: string;
+  isActive: boolean;
+  archivedAt: string | null;
+  slotStepMinutes: number;
+  allowedDurations: number[];
+  sortOrder: number;
+  capacity: number;
+  basePrice: number | null;
+  surface: string;
+  covered: boolean;
+  lighting: boolean;
+  /** Clave de una imagen LOCAL (nunca una URL externa). */
+  imageKey: string;
+  schedule: ScheduleRule[];
+  priceRules: PriceRule[];
+};
+
+export type DemoCustomer = {
+  id: string;
+  contactKey: string;
+  name: string;
+  phone: string;
+  email: string;
+  notes: string | null;
+  createdAt: string;
+};
+
+export type DemoBooking = {
+  id: string;
+  code: string;
+  courtId: string;
+  customerId: string;
+  status: DemoBookingStatus;
+  source: "ONLINE" | "MANUAL";
+  origin: "DIRECT" | "MARKETPLACE" | null;
+  startsAt: string;
+  endsAt: string;
+  /** Día operativo local (YYYY-MM-DD). */
+  operatingDate: string;
+  durationMinutes: number;
+  priceAmount: number | null;
+  currency: string;
+  customerName: string;
+  customerPhone: string;
+  customerEmail: string;
+  notes: string | null;
+  internalNotes: string | null;
+  expiresAt: string | null;
+  confirmedAt: string | null;
+  cancelledAt: string | null;
+  cancelReason: string | null;
+  seriesId: string | null;
+  paymentStatus: DemoPaymentStatus;
+  amountDue: number | null;
+  transferPayerName: string | null;
+  transferReference: string | null;
+  transferReportedAt: string | null;
+  paymentVerifiedAt: string | null;
+  paymentReceivedAmount: number | null;
+  createdAt: string;
+  updatedAt: string;
+  version: number;
+};
+
+export type DemoPayment = {
+  id: string;
+  bookingId: string;
+  kind: DemoPaymentKind;
+  method: DemoPaymentMethod;
+  amount: number;
+  note: string | null;
+  paidAt: string;
+  recordedBy: string | null;
+};
+
+export type DemoSeries = {
+  id: string;
+  courtId: string;
+  customerId: string;
+  weekday: number;
+  startMinute: number;
+  durationMinutes: number;
+  startsOn: string;
+  endsOn: string;
+  status: DemoSeriesStatus;
+  notes: string | null;
+};
+
+export type DemoStaff = { id: string; name: string; email: string; role: DemoRole };
+
+export type DemoReview = {
+  id: string;
+  bookingId: string;
+  courtId: string;
+  customerId: string;
+  rating: number;
+  comment: string;
+  createdAt: string;
+  reply: string | null;
+  repliedAt: string | null;
+};
+
+/** Comunicación SIMULADA: nunca se envía nada, solo se registra qué se habría enviado. */
+export type DemoMessage = {
+  id: string;
+  bookingId: string | null;
+  customerId: string;
+  channel: "WHATSAPP" | "EMAIL";
+  event: "BOOKING_CONFIRMED" | "BOOKING_REMINDER" | "TRANSFER_PENDING" | "BOOKING_CANCELLED" | "REVIEW_REQUEST";
+  body: string;
+  createdAt: string;
+  status: "SIMULATED";
+};
+
+export type DemoMeta = {
+  schemaVersion: number;
+  seed: number;
+  /** Fecha local (YYYY-MM-DD) usada como "hoy" al generar. Los datos relativos se anclan a ella. */
+  baseDate: string;
+  historyStart: string;
+  futureEnd: string;
+};
+
+/** Dataset base: determinista a partir de (seed, baseDate, schemaVersion). Nunca se persiste entero. */
+export type DemoDataset = {
+  meta: DemoMeta;
+  tenant: DemoTenant;
+  paymentSettings: DemoPaymentSettings;
+  courts: DemoCourt[];
+  customers: DemoCustomer[];
+  bookings: DemoBooking[];
+  payments: DemoPayment[];
+  series: DemoSeries[];
+  staff: DemoStaff[];
+  reviews: DemoReview[];
+  messages: DemoMessage[];
+};
+
+export type Patch<T> = Record<string, T | null>; // null = eliminado
+export type CollectionName = "courts" | "customers" | "bookings" | "payments" | "series" | "staff" | "reviews" | "messages";
+
+/** Cambios del visitante sobre el dataset base (lo único que se persiste además de la receta). */
+export type DemoOverlay = {
+  courts: Patch<DemoCourt>;
+  customers: Patch<DemoCustomer>;
+  bookings: Patch<DemoBooking>;
+  payments: Patch<DemoPayment>;
+  series: Patch<DemoSeries>;
+  staff: Patch<DemoStaff>;
+  reviews: Patch<DemoReview>;
+  messages: Patch<DemoMessage>;
+  tenant: Partial<DemoTenant> | null;
+  paymentSettings: Partial<DemoPaymentSettings> | null;
+  /** Contador para ids nuevos del visitante. */
+  idSeq: number;
+};
+
+export type DemoPersisted = {
+  schemaVersion: number;
+  seed: number;
+  baseDate: string;
+  /** Se incrementa en cada escritura: permite detectar escrituras concurrentes de otra pestaña. */
+  rev: number;
+  savedAt: string;
+  writerId: string;
+  overlay: DemoOverlay;
+};
