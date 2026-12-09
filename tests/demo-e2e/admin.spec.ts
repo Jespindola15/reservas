@@ -388,7 +388,9 @@ test("varias pestañas comparten estado", async ({ page, context }) => {
 
 test("@mobile navegación móvil del panel", async ({ page }) => {
   await page.goto(P);
-  await page.getByRole("link", { name: "Calendario" }).last().click();
+  await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
+  await page.getByRole("link", { name: "Calendario" }).locator("visible=true").first().click();
   await expect(page).toHaveURL(/calendario/);
+  await expect(page.getByRole("heading", { level: 1, name: /de (enero|febrero|marzo|abril|mayo|junio|julio|agosto|septiembre|octubre|noviembre|diciembre)/ })).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth + 1)).toBe(false);
 });
