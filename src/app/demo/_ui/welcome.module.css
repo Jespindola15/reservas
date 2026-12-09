@@ -1,8 +1,10 @@
 .page { min-height: 100dvh; padding-top: var(--demo-bar-h, 38px); --demo-bar-h: 38px; background: var(--bg); color: var(--text); }
 .hero { position: relative; isolation: isolate; overflow: hidden; display: grid; place-items: center; text-align: center; padding: clamp(40px, 9vw, 96px) var(--sp-4) clamp(32px, 6vw, 64px); min-height: min(86dvh, 720px); }
-.bg { position: absolute; inset: 0; z-index: -2; display: grid; grid-template-columns: 1fr 1fr; }
-.bg img { width: 100%; height: 100%; object-fit: cover; }
-.hero::after { content: ""; position: absolute; inset: 0; z-index: -1; background: radial-gradient(ellipse at 50% 40%, rgb(8 12 10 / 72%) 0%, rgb(8 12 10 / 92%) 70%), linear-gradient(180deg, transparent 60%, var(--bg)); }
+.bg { position: absolute; inset: 0; z-index: -2; display: flex; }
+.bg img { flex: 1 1 60%; min-width: 0; height: 100%; object-fit: cover; }
+.bg img:first-child { -webkit-mask-image: linear-gradient(90deg, #000 55%, transparent); mask-image: linear-gradient(90deg, #000 55%, transparent); }
+.bg img:last-child { margin-left: -20%; -webkit-mask-image: linear-gradient(270deg, #000 55%, transparent); mask-image: linear-gradient(270deg, #000 55%, transparent); }
+.hero::after { content: ""; position: absolute; inset: 0; z-index: -1; background: radial-gradient(ellipse at 50% 42%, rgb(8 12 10 / 62%) 0%, rgb(8 12 10 / 40%) 75%), linear-gradient(180deg, rgb(8 12 10 / 30%) 0%, transparent 35%, var(--bg) 98%); }
 .inner { display: flex; flex-direction: column; align-items: center; gap: var(--sp-4); max-width: 880px; }
 .logo { color: var(--text); }
 .tag { display: inline-flex; align-items: center; gap: 8px; padding: 6px 12px; border: 1px solid var(--border-strong); border-radius: 999px; font-size: var(--fs-sm); color: var(--text-muted); background: rgb(8 12 10 / 55%); }
@@ -15,7 +17,7 @@
 .cards { display: grid; gap: var(--sp-4); grid-template-columns: repeat(auto-fit, minmax(min(100%, 300px), 1fr)); width: 100%; max-width: 760px; margin-top: var(--sp-3); }
 .card { position: relative; text-align: left; display: flex; flex-direction: column; justify-content: flex-end; min-height: 200px; border-radius: 20px; overflow: hidden; border: 1px solid var(--border-strong); isolation: isolate; text-decoration: none; color: var(--text); }
 .card img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; z-index: -2; transition: transform 0.4s ease; }
-.card::after { content: ""; position: absolute; inset: 0; z-index: -1; background: linear-gradient(180deg, rgb(8 12 10 / 15%) 0%, rgb(8 12 10 / 92%) 85%); }
+.card::after { content: ""; position: absolute; inset: 0; z-index: -1; background: linear-gradient(180deg, transparent 25%, rgb(8 12 10 / 88%) 92%); }
 .card:hover img { transform: scale(1.04); }
 .card:focus-visible { outline: 2px solid var(--focus); outline-offset: 3px; }
 .cardBody { padding: var(--sp-4); display: grid; gap: 6px; }

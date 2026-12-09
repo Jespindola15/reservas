@@ -3,7 +3,21 @@
 import { useCallback, useSyncExternalStore } from "react";
 
 const listeners = new Set<() => void>();
+let patched = false;
+/** El router de Next navega con history.pushState/replaceState (que no emiten eventos): se avisa a los suscriptores. */
+function patchHistory() {
+  if (patched || typeof window === "undefined") return;
+  patched = true;
+  for (const m of ["pushState", "replaceState"] as const) {
+    const orig = window.history[m].bind(window.history);
+    window.history[m] = (...a: Parameters<History["pushState"]>) => {
+      orig(...a);
+      queueMicrotask(() => listeners.forEach((l) => l()));
+    };
+  }
+}
 const subscribe = (fn: () => void) => {
+  patchHistory();
   listeners.add(fn);
   window.addEventListener("popstate", fn);
   return () => { listeners.delete(fn); window.removeEventListener("popstate", fn); };

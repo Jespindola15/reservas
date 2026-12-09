@@ -49,6 +49,7 @@ export function Complejo() {
         </div>
       </section>
 
+      <div className={styles.wrap}>
       <div className={styles.grid}>
         <div id="reservar">
           {courts.length === 0 ? <p className={`${ui.alert} ${ui.alertWarn}`}>Todavía no hay canchas habilitadas para reservar.</p> : <BookingFlow />}
@@ -111,6 +112,7 @@ export function Complejo() {
             </section>
           ) : null}
         </aside>
+      </div>
       </div>
     </>
   );
