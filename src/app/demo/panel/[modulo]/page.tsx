@@ -2,7 +2,7 @@ import { notFound } from "next/navigation";
 import { Proximamente } from "../../_screens/Proximamente";
 
 const TITLES: Record<string, string> = {
-  transferencias: "Transferencias", comunicaciones: "Comunicaciones", finanzas: "Finanzas", estadisticas: "Estadísticas",
+  comunicaciones: "Comunicaciones", finanzas: "Finanzas", estadisticas: "Estadísticas",
   avisos: "Avisos", pagina: "Mi página pública", opiniones: "Opiniones", cobros: "Cobros", plan: "Plan", equipo: "Equipo",
   ajustes: "Ajustes", bienvenida: "Bienvenida",
 };

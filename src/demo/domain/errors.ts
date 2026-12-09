@@ -29,6 +29,14 @@ const MESSAGES = {
   PRICE_INVALID: "El precio no es válido.",
   BLOCK_CONFLICT: "Hay reservas u otros bloqueos en ese intervalo.",
   LIMIT_REACHED: "Se alcanzó el máximo permitido para este elemento.",
+  HOLD_LIMIT: "Ya tenés reservas esperando transferencia. Completá o cancelá una antes de reservar otro turno.",
+  ALREADY_PROCESSED: "Esta operación ya fue procesada.",
+  TRANSFER_NOT_PENDING: "Esta reserva no está esperando una transferencia.",
+  AMOUNT_MISMATCH: "El importe recibido no coincide con el esperado: confirmá si aceptás la diferencia.",
+  CANCELLATION_WINDOW_CLOSED: "Ya pasó el plazo para cancelar online. Comunicate con el complejo.",
+  TOO_FAR_AHEAD: "Todavía no se puede reservar con tanta anticipación.",
+  PAYMENTS_NOT_CONFIGURED: "El complejo todavía no configuró sus datos de cobro.",
+  AMOUNT_UNAVAILABLE: "No se pudo calcular el importe a transferir.",
   NOT_FOUND: "No encontramos lo que buscabas.",
 } as const;
 

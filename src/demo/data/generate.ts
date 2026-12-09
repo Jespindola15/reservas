@@ -349,6 +349,10 @@ export function generateDataset(opts: GenerateOptions = {}): DemoDataset {
       address: "Av. Ejemplo 1234", city: "Ciudad Demo",
       description: "Complejo ficticio con cuatro canchas de pádel, dos de fútbol 5 y una de fútbol 7, pensado para que conozcas TURNUP.",
       contactPhone: null, contactEmail: null, pendingExpirationMinutes: 60,
+      minLeadMinutes: 60, maxAdvanceDays: 30, bookingRequiresApproval: false, publicCancellationMinutes: 720,
+      cancellationPolicy: "Podés cancelar sin cargo hasta 12 horas antes del turno. Pasado ese plazo, la seña no se devuelve (datos ficticios de demostración).",
+      depositNote: "Pago simulado: en la demostración no se transfiere dinero real.",
+      services: ["Vestuarios con duchas", "Buffet y parrilla", "Estacionamiento", "Alquiler de paletas y pelotas", "Wi-Fi", "Kiosco"],
     },
     paymentSettings: {
       alias: "arena.norte.demo", cbuCvu: "0000000000000000000000", holderName: "Arena Norte (DEMO)", bankName: "Banco Ficticio",

@@ -29,7 +29,7 @@ export function DemoBar({ mode }: { mode: "admin" | "player" }) {
         <span className={s.barSpacer} />
         <Link href="/demo" className={s.barBtn}><Icon name="home" size={14} /><span className={s.barLabel}>Inicio de la demo</span></Link>
         {mode === "admin"
-          ? <Link href="/demo/jugador" className={s.barBtn}><Icon name="user" size={14} /><span className={s.barLabel}>Ver como jugador</span></Link>
+          ? <Link href="/demo/complejo" className={s.barBtn}><Icon name="user" size={14} /><span className={s.barLabel}>Ver como jugador</span></Link>
           : <Link href="/demo/panel" className={s.barBtn}><Icon name="dashboard" size={14} /><span className={s.barLabel}>Ver como administrador</span></Link>}
         <button type="button" className={`${s.barBtn} ${s.barBtnDanger}`} onClick={() => setConfirm(true)}><Icon name="trash" size={14} /><span className={s.barLabel}>Reiniciar demo</span></button>
       </div>

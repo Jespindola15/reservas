@@ -1,4 +1,4 @@
-import { localMidnight, todayIn, weekdayOf } from "@/modules/booking/time";
+import { localMidnight, todayIn } from "@/modules/booking/time";
 import type { DemoBooking, DemoCourt, DemoCustomer, DemoDataset } from "../types";
 import { blocks, windowsOn } from "./availability";
 import { balanceFor, bookingFinancial, bookingOperational } from "./finance-view";
@@ -60,7 +60,6 @@ export function getDashboardView(view: DemoDataset, now: Date) {
   const today = todayIn(tz, now);
   const midnight = localMidnight(today, tz)!;
   const from = midnight.toMillis();
-  const weekday = weekdayOf(today, tz)!;
   const ix = indexOf(view);
   const nowMs = now.getTime();
   const nowMinute = Math.round((nowMs - from) / 60_000);

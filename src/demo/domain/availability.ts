@@ -1,4 +1,4 @@
-import { findSlot, generateSlots, localMidnight, weekdayOf, windowsForDate, type ScheduleExceptionInput, type Slot } from "@/modules/booking/time";
+import { findSlot, generateSlots, weekdayOf, windowsForDate, type ScheduleExceptionInput, type Slot } from "@/modules/booking/time";
 import type { DemoBlock, DemoBooking, DemoCourt, DemoDataset } from "../types";
 import { DemoError } from "./errors";
 import { priceFor } from "./rules";

@@ -5,7 +5,7 @@ import type { PriceRule } from "@/modules/booking/pricing";
 import { demoContactKey } from "../data/generate";
 import { nextId, putEntity, removeEntity } from "../store/overlay";
 import type { DemoBlock, DemoBooking, DemoBookingStatus, DemoCourt, DemoCustomer, DemoDataset, DemoOverlay, DemoPayment, DemoPaymentMethod, DemoSeries, DemoSport } from "../types";
-import { exceptionsFor, findConflict, validateSlot, blocks, windowsOn } from "./availability";
+import { exceptionsFor, findConflict, validateSlot, windowsOn } from "./availability";
 import { DemoError } from "./errors";
 import { paidTotals } from "./finance";
 import { amountDueFor, depositOf, priceFor, SERIES_MAX_WEEKS, TRANSITIONS } from "./rules";
@@ -20,7 +20,7 @@ const ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
 const iso = (d: Date) => d.toISOString();
 const clean = (s: string | null | undefined) => (s ?? "").trim();
 
-function newCode(view: DemoDataset, ov: DemoOverlay): string {
+export function newCode(view: DemoDataset, ov: DemoOverlay): string {
   const used = new Set(view.bookings.map((b) => b.code));
   let n = ov.idSeq * 7919 + 104729;
   for (;;) {
@@ -77,7 +77,7 @@ export function updateCustomer(ov: DemoOverlay, view: DemoDataset, _ctx: Ctx, id
 }
 
 /** Cliente existente por contacto o nuevo (para reservas manuales). */
-function resolveCustomer(ov: DemoOverlay, view: DemoDataset, ctx: Ctx, input: CustomerInput | { customerId: string }): DemoCustomer {
+export function resolveCustomer(ov: DemoOverlay, view: DemoDataset, ctx: Ctx, input: CustomerInput | { customerId: string }): DemoCustomer {
   if ("customerId" in input) {
     const c = indexOf(view).customersById.get(input.customerId) ?? ov.customers[input.customerId] ?? undefined;
     if (!c) throw new DemoError("CUSTOMER_NOT_FOUND");
@@ -104,7 +104,7 @@ export type ManualBookingInput = {
   pending?: boolean;
 };
 
-function addPayment(ov: DemoOverlay, ctx: Ctx, bookingId: string, kind: DemoPayment["kind"], amount: number, method: DemoPaymentMethod, note: string | null, key?: string): DemoPayment {
+export function addPayment(ov: DemoOverlay, ctx: Ctx, bookingId: string, kind: DemoPayment["kind"], amount: number, method: DemoPaymentMethod, note: string | null, key?: string): DemoPayment {
   const p: DemoPayment = { id: nextId(ov, "pay"), bookingId, kind, method, amount, note, paidAt: iso(ctx.now), recordedBy: "demo-owner", ...(key ? { idempotencyKey: key } : {}) };
   putEntity(ov, "payments", p);
   return p;

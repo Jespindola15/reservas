@@ -37,7 +37,7 @@ export function DemoPanelShell({ children }: { children: React.ReactNode }) {
     {
       items: [
         { href: `${B}/avisos`, label: "Avisos", icon: "bell" },
-        { href: `${B}/pagina`, label: "Ver mi página pública", icon: "chevron" },
+        { href: "/demo/complejo", label: "Ver mi página pública", icon: "chevron" },
       ] satisfies NavItem[],
     },
   ];

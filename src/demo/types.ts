@@ -23,6 +23,14 @@ export type DemoTenant = {
   contactEmail: string | null;
   /** Minutos que dura una solicitud pendiente sin transferencia (reservas online). */
   pendingExpirationMinutes: number;
+  /** Reglas de la reserva online (mismos campos que el producto real). */
+  minLeadMinutes: number;
+  maxAdvanceDays: number;
+  bookingRequiresApproval: boolean;
+  publicCancellationMinutes: number;
+  cancellationPolicy: string;
+  depositNote: string;
+  services: string[];
 };
 
 export type DemoPaymentSettings = {
@@ -105,6 +113,21 @@ export type DemoBooking = {
   createdAt: string;
   updatedAt: string;
   version: number;
+  /** Reserva online: copia de los datos de cobro (ficticios) vigentes al reservar. */
+  transfer?: DemoTransferSnapshot;
+  /** Clave de la operación: reenviar el mismo formulario no duplica la reserva. */
+  idempotencyKey?: string;
+};
+
+export type DemoTransferSnapshot = {
+  alias: string;
+  cbuCvu: string;
+  holderName: string;
+  bankName: string;
+  instructions: string;
+  amountDue: number;
+  reviewWindowMinutes: number;
+  takenAt: string;
 };
 
 export type DemoPayment = {
