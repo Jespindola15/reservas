@@ -39,12 +39,23 @@ function passes(view: DemoDataset, b: DemoBooking, f: StatsFilters): boolean {
   return true;
 }
 
-/** Minutos abiertos de una cancha en [from, to] (fechas locales) restringidos a sus intervalos de actividad. */
-function openMinutesFor(view: DemoDataset, courtId: string, range: Range, now: Date): { open: number; unreliable: boolean } {
-  const tz = view.tenant.timezone;
+/**
+ * Intervalos de actividad EFECTIVOS de una cancha para el período (igual que `loadPeriod` de producción): si la auditoría es incompleta
+ * y la cancha está archivada, el respaldo prudente cuenta el período completo solo si tuvo turnos en él; si no, no aporta capacidad.
+ */
+function effectiveIntervals(view: DemoDataset, courtId: string, bounds: { from: number; to: number }, hasBookings: boolean) {
   const court = indexOf(view).courtsById.get(courtId)!;
   const hist = Date.parse(view.meta.historyStart + "T00:00:00Z") - 86_400_000;
-  const { intervals, reliable } = buildActivityIntervals(court, now.getTime(), hist);
+  const built = buildActivityIntervals(court, 0, hist);
+  let intervals = built.intervals;
+  if (!built.reliable && !court.isActive && hasBookings) intervals = [{ from: bounds.from, to: bounds.to }];
+  return { intervals, reliable: built.reliable };
+}
+
+/** Minutos abiertos de una cancha en [from, to] (fechas locales) restringidos a sus intervalos de actividad. */
+function openMinutesFor(view: DemoDataset, courtId: string, range: Range, intervals: { from: number; to: number }[]): number {
+  const tz = view.tenant.timezone;
+  const court = indexOf(view).courtsById.get(courtId)!;
   let total = 0;
   for (let d = DateTime.fromISO(range.from, { zone: tz }); d <= DateTime.fromISO(range.to, { zone: tz }); d = d.plus({ days: 1 })) {
     const iso = d.toISODate()!;
@@ -52,23 +63,24 @@ function openMinutesFor(view: DemoDataset, courtId: string, range: Range, now: D
       const a = wallTimeToInstant(iso, w.openMinute, tz)?.toMillis();
       const b = wallTimeToInstant(iso, w.closeMinute, tz)?.toMillis();
       if (a === undefined || b === undefined) continue;
-      if (!reliable) { total += (b - a) / 60_000; continue; }
       for (const it of intervals) total += overlapMs(a, b, it.from, it.to) / 60_000;
     }
   }
-  return { open: Math.round(total), unreliable: !reliable };
+  return Math.round(total);
 }
 
-export function computeStats(view: DemoDataset, range: Range, f: StatsFilters, now: Date): StatsResult {
+export function computeStats(view: DemoDataset, range: Range, f: StatsFilters, _now: Date): StatsResult {
   const tz = view.tenant.timezone;
   const ix = indexOf(view);
-  const nowMs = now.getTime();
   const bounds = periodBounds(range, tz);
   // Reservas del período por FECHA DEL TURNO.
   const inRange: DemoBooking[] = [];
   for (let d = DateTime.fromISO(range.from, { zone: tz }); d <= DateTime.fromISO(range.to, { zone: tz }); d = d.plus({ days: 1 })) {
     for (const b of ix.bookingsByDate.get(d.toISODate()!) ?? []) if (passes(view, b, f)) inRange.push(b);
   }
+  const anyBooking = new Set(inRange.map((b) => b.courtId));
+  const effCache = new Map<string, ReturnType<typeof effectiveIntervals>>();
+  const effIntervals = (courtId: string) => effCache.get(courtId) ?? effCache.set(courtId, effectiveIntervals(view, courtId, bounds, anyBooking.has(courtId))).get(courtId)!;
   let projected = 0, withoutPrice = 0, pendingCollection = 0, noShowUnpaid = 0, cancelled = 0, decided = 0, noShow = 0, total = 0;
   const usedByCourt = new Map<string, { minutes: number; count: number; booked: number; revenue: number }>();
   const byHour = new Map<number, number>(); const byWeekday = new Map<number, number>();
@@ -82,14 +94,14 @@ export function computeStats(view: DemoDataset, range: Range, f: StatsFilters, n
     if (BILLABLE.has(b.status) && b.priceAmount !== null) pendingCollection += Math.max(b.priceAmount - net, 0);
     if (!OCCUPYING.has(b.status)) continue;
     bookings += 1;
-    if (b.status !== "NO_SHOW") { if (b.priceAmount === null) withoutPrice += 1; else { projected += b.priceAmount; } }
+    if (b.priceAmount === null) withoutPrice += 1;
+    if (b.status !== "NO_SHOW" && b.priceAmount !== null) projected += b.priceAmount;
     if (b.status === "NO_SHOW" && b.priceAmount !== null) noShowUnpaid += Math.max(b.priceAmount - net, 0);
     const u = usedByCourt.get(b.courtId) ?? { minutes: 0, count: 0, booked: 0, revenue: 0 };
     u.booked += b.durationMinutes; u.revenue += b.priceAmount ?? 0;
-    const hist = Date.parse(view.meta.historyStart + "T00:00:00Z") - 86_400_000;
-    const { intervals, reliable } = buildActivityIntervals(ix.courtsById.get(b.courtId)!, nowMs, hist);
+    const { intervals } = effIntervals(b.courtId);
     const s = Date.parse(b.startsAt), e = Date.parse(b.endsAt);
-    const mins = reliable ? intervals.reduce((a, it) => a + overlapMs(s, e, it.from, it.to), 0) / 60_000 : (e - s) / 60_000;
+    const mins = intervals.reduce((a, it) => a + overlapMs(s, e, it.from, it.to), 0) / 60_000;
     u.minutes += mins; u.count += 1; usedByCourt.set(b.courtId, u);
     const local = DateTime.fromMillis(s, { zone: tz });
     byHour.set(local.hour, (byHour.get(local.hour) ?? 0) + 1);
@@ -111,13 +123,15 @@ export function computeStats(view: DemoDataset, range: Range, f: StatsFilters, n
   for (const c of view.courts) {
     if (f.courtId && c.id !== f.courtId) continue;
     if (f.sport && c.sport !== f.sport) continue;
-    const { open, unreliable } = openMinutesFor(view, c.id, range, now);
+    const eff = effIntervals(c.id);
+    const open = openMinutesFor(view, c.id, range, eff.intervals);
     const used = usedByCourt.get(c.id);
-    if (open === 0 && !used) continue;
+    // Igual que producción: una cancha archivada sin capacidad ni turnos (de cualquier estado) en el período no aporta nada.
+    if (!c.isActive && open === 0 && !anyBooking.has(c.id)) continue;
     const minutes = Math.round(used?.minutes ?? 0); // minutos usados dentro de los períodos de actividad
     openTotal += open; usedTotal += minutes;
-    courts.push({ courtId: c.id, name: c.name, sport: c.sport, archived: !c.isActive, bookings: used?.count ?? 0, minutes, openMinutes: open, occupancy: open > 0 ? Math.round((minutes / open) * 100) : null, bookedMinutes: used?.booked ?? 0, revenue: used?.revenue ?? 0, unreliable: unreliable && !!used });
-    if (unreliable && used) limitations.push(`${c.name}: no hay registro de cuándo dejó de estar activa; se usa todo el período como capacidad.`);
+    courts.push({ courtId: c.id, name: c.name, sport: c.sport, archived: !c.isActive, bookings: used?.count ?? 0, minutes, openMinutes: open, occupancy: open > 0 ? Math.round((minutes / open) * 100) : null, bookedMinutes: used?.booked ?? 0, revenue: used?.revenue ?? 0, unreliable: !eff.reliable });
+    if (!eff.reliable && used) limitations.push(`${c.name}: no hay registro de cuándo dejó de estar activa; se usa todo el período como capacidad.`);
   }
   courts.sort((a, b) => b.bookedMinutes - a.bookedMinutes || a.name.localeCompare(b.name, "es"));
   // Clientes del período (nuevo = primera reserva del complejo dentro del período).

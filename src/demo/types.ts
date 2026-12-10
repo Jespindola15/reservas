@@ -129,6 +129,11 @@ export type DemoBooking = {
   idempotencyKey?: string;
   /** Referencia bancaria verificada (normalizada). Una misma referencia no puede confirmar dos reservas. */
   paymentReference?: string | null;
+  /** Quién cargó la reserva (id de `staff`). Ausente = no se registró (reservas online o datos de ejemplo). */
+  createdBy?: string | null;
+  /** Cantidad de reprogramaciones y fecha de la última (como los eventos `booking.rescheduled` del producto real). Ausente = ninguna. */
+  reschedules?: number;
+  lastRescheduledAt?: string | null;
 };
 
 export type DemoTransferSnapshot = {

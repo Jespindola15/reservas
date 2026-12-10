@@ -132,19 +132,22 @@ export function movementsInPeriod(view: DemoDataset, period: Period, f: ReportFi
 export function financeReport(view: DemoDataset, period: Period, f: ReportFilters, page = 1) {
   const currency = view.tenant.currency;
   const all = movementsInPeriod(view, period, f);
-  const totalsByCurrency = new Map<string, { collected: number; deposits: number; refunds: number }>();
+  const totalsByCurrency = new Map<string, { collected: number; deposits: number; refunds: number; count: number }>();
+  let mainCount = 0;
   const byMethod = new Map<DemoPaymentMethod, number>();
   for (const m of all) {
     const cur = m.booking.currency;
-    const t = totalsByCurrency.get(cur) ?? { collected: 0, deposits: 0, refunds: 0 };
+    const t = totalsByCurrency.get(cur) ?? { collected: 0, deposits: 0, refunds: 0, count: 0 };
+    t.count += 1;
     const a = m.payment.amount;
     if (m.payment.kind === "REFUND") { t.collected -= a; t.refunds += a; } else t.collected += a;
     if (m.payment.kind === "DEPOSIT") t.deposits += a;
     totalsByCurrency.set(cur, t);
     if (cur === currency) byMethod.set(m.payment.method, (byMethod.get(m.payment.method) ?? 0) + (m.payment.kind === "REFUND" ? -a : a));
   }
-  const main = totalsByCurrency.get(currency) ?? { collected: 0, deposits: 0, refunds: 0 };
-  const otherCurrencies = [...totalsByCurrency.entries()].filter(([c]) => c !== currency).map(([c, t]) => ({ currency: c, ...t }));
+  const main = totalsByCurrency.get(currency) ?? { collected: 0, deposits: 0, refunds: 0, count: 0 };
+  mainCount = main.count;
+  const otherCurrencies = [...totalsByCurrency.entries()].filter(([c]) => c !== currency).map(([c, t]) => ({ currency: c, collected: t.collected, deposits: t.deposits, refunds: t.refunds }));
   const pages = Math.max(1, Math.ceil(all.length / FINANCE_PAGE_SIZE));
   const cur = Math.min(Math.max(1, page), pages);
   // "Sin verificar (no contabilizado)": transferencia informada de reserva PENDING; NO es un cobro.
@@ -154,7 +157,9 @@ export function financeReport(view: DemoDataset, period: Period, f: ReportFilter
   }
   const openIncidents = view.incidents.filter((i) => i.status === "OPEN").length;
   return {
-    currency, total: main.collected, deposits: main.deposits, refunds: main.refunds, movements: all.length,
+    currency, total: main.collected, deposits: main.deposits, refunds: main.refunds,
+    /** Igual que el producto real: `movements` cuenta solo la moneda del complejo; `totalRows` todas (base del paginado y del límite de filas). */
+    movements: mainCount, totalRows: all.length,
     byMethod: [...byMethod.entries()].map(([method, amount]) => ({ method, amount })).sort((a, b) => b.amount - a.amount),
     otherCurrencies, page: cur, pages, pageSize: FINANCE_PAGE_SIZE,
     items: all.slice((cur - 1) * FINANCE_PAGE_SIZE, cur * FINANCE_PAGE_SIZE),

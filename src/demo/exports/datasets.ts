@@ -6,6 +6,11 @@ import type { CellValue, Column, KeyValue, LocalDate, Table } from "@/modules/ex
 import type { DemoBooking, DemoDataset } from "../types";
 import { paidTotals } from "../domain/finance";
 import { activityReport, financeReport, finishedWithBalanceReport, KIND_LABEL, METHOD_LABEL, movementsInPeriod, periodBounds, BILLABLE } from "../domain/reports";
+
+/** Igual que `METHOD_LABEL` de src/modules/booking/payments.ts (la exportación de Reservas rotula la tarjeta como «Tarjeta (posnet)»). */
+const EXPORT_METHOD_LABEL: Record<string, string> = { ...METHOD_LABEL, CARD: "Tarjeta (posnet)" };
+/** Quién cargó: nombre del miembro del equipo (el estado de versiones anteriores usaba el id «demo-owner» para la persona dueña). */
+const staffName = (view: DemoDataset, id: string | null | undefined): string | null => (id ? view.staff.find((x) => x.id === (id === "demo-owner" ? "st-duenio" : id))?.name ?? null : null);
 import { computeStats } from "../domain/stats";
 import { resolvePeriod, resolveRange } from "../domain/periods";
 import { indexOf } from "../domain/view-index";
@@ -94,7 +99,7 @@ const COURT_COLUMNS: Column[] = [
   { key: "collected", header: "Cobrado (turnos confirmados o jugados)", type: "money" }, { key: "due", header: "Saldo pendiente exigible", type: "money" }, { key: "currency", header: "Moneda", type: "text", width: 9 },
 ];
 
-function methodsLabel(m: Iterable<string>): string { return [...m].map((x) => (METHOD_LABEL as Record<string, string>)[x] ?? x).sort().join(", "); }
+function methodsLabel(m: Iterable<string>): string { return [...m].map((x) => EXPORT_METHOD_LABEL[x] ?? x).sort().join(", "); }
 
 export function buildBookingsExport(view: DemoDataset, t: TenantInfo, p: ExportParams, now: Date): BuiltExport {
   const tz = t.timezone, ix = indexOf(view);
@@ -117,7 +122,10 @@ export function buildBookingsExport(view: DemoDataset, t: TenantInfo, p: ExportP
   }
   if (criterio === "creacion") sel.sort((a, b) => (a.b.createdAt < b.b.createdAt ? -1 : a.b.createdAt > b.b.createdAt ? 1 : a.b.id < b.b.id ? -1 : 1));
   guard(sel.length);
-  const bookingRows: CellValue[][] = [], payRows: CellValue[][] = [], cancelRows: CellValue[][] = [];
+  const bookingRows: CellValue[][] = [], cancelRows: CellValue[][] = [];
+  // Los pagos salen ordenados por fecha de pago e id dentro de cada tanda de 2.000 reservas (igual que la exportación real).
+  const payBatches: { paidAt: string; id: string; row: CellValue[] }[][] = [];
+  let seen = 0;
   const courts = new Map<string, { court: string; sport: string; archived: boolean; currency: string; total: number; billable: number; finished: number; projected: number; realized: number; collected: number; due: number }>();
   const byCurrency: Record<string, { projected: number; realized: number; collected: number; due: number; collectedAll: number; refunds: number }> = {};
   const byState: Record<string, number> = {};
@@ -125,15 +133,17 @@ export function buildBookingsExport(view: DemoDataset, t: TenantInfo, p: ExportP
     const court = ix.courtsById.get(b.courtId);
     const startL = ld(b.startsAt, tz), endL = ld(b.endsAt, tz);
     const methods = new Set((ix.paymentsByBooking.get(b.id) ?? []).map((x) => x.method));
-    for (const x of (ix.paymentsByBooking.get(b.id) ?? []).slice().sort((a, c) => (a.paidAt < c.paidAt ? -1 : a.paidAt > c.paidAt ? 1 : a.id < c.id ? -1 : 1))) {
-      payRows.push([b.code, ld(x.paidAt, tz), KIND_LABEL[x.kind], METHOD_LABEL[x.method], x.amount / 100, (x.kind === "REFUND" ? -x.amount : x.amount) / 100, b.currency, x.note, null]);
+    const bi = Math.floor(seen / 2000); seen += 1;
+    const batch = (payBatches[bi] ??= []);
+    for (const x of ix.paymentsByBooking.get(b.id) ?? []) {
+      batch.push({ paidAt: x.paidAt, id: x.id, row: [b.code, ld(x.paidAt, tz), KIND_LABEL[x.kind], EXPORT_METHOD_LABEL[x.method], x.amount / 100, (x.kind === "REFUND" ? -x.amount : x.amount) / 100, b.currency, x.note, staffName(view, x.recordedBy)] });
     }
     byState[op] = (byState[op] ?? 0) + 1;
     bookingRows.push([
       b.code, ld(b.createdAt, tz), dateOnly(startL), timeOnly(startL), timeOnly(endL), b.durationMinutes, b.customerName, b.customerPhone, b.customerEmail, "Invitado",
       SPORT_LABEL[court?.sport ?? ""] ?? court?.sport, court?.name ?? "Cancha", court && !court.isActive ? "Sí" : "No", cents(b.priceAmount), cents(b.amountDue), cents(fs.deposit), cents(fs.extra),
       cents(pays.refunds), cents(fs.paid), fs.enforceable ? cents(fs.due) : null, b.currency, OPERATIONAL_LABEL[op], FINANCIAL_LABEL[fs.key as FinancialKey], methodsLabel(methods),
-      SOURCE_ES[b.source] ?? b.source, b.origin ? ORIGIN_ES[b.origin] ?? b.origin : null, null, b.seriesId ? "Sí" : "No", b.notes, b.internalNotes, ld(b.cancelledAt, tz), b.cancelReason, 0, null,
+      SOURCE_ES[b.source] ?? b.source, b.origin ? ORIGIN_ES[b.origin] ?? b.origin : null, staffName(view, b.createdBy), b.seriesId ? "Sí" : "No", b.notes, b.internalNotes, ld(b.cancelledAt, tz), b.cancelReason, b.reschedules ?? 0, ld(b.lastRescheduledAt ?? null, tz),
     ]);
     const cur = (byCurrency[b.currency] ??= { projected: 0, realized: 0, collected: 0, due: 0, collectedAll: 0, refunds: 0 });
     const billable = fs.enforceable, finished = billable && Date.parse(b.endsAt) <= now.getTime();
@@ -151,7 +161,11 @@ export function buildBookingsExport(view: DemoDataset, t: TenantInfo, p: ExportP
       const when = b.status === "CANCELLED" ? b.cancelledAt : b.status === "EXPIRED" ? b.expiresAt : null;
       cancelRows.push([b.code, OPERATIONAL_LABEL[op], ld(when, tz), startL, court?.name, b.customerName, cents(b.priceAmount), cents(fs.paid), b.currency, b.cancelReason]);
     }
+    if ((b.reschedules ?? 0) > 0) {
+      cancelRows.push([b.code, `Reprogramada (${b.reschedules} vez/veces)`, ld(b.lastRescheduledAt ?? null, tz), startL, court?.name, b.customerName, cents(b.priceAmount), cents(fs.paid), b.currency, "Cambio de fecha, hora o cancha (ver historial de la reserva)"]);
+    }
   }
+  const payRows: CellValue[][] = payBatches.flatMap((bt) => bt.sort((a, c) => (a.paidAt < c.paidAt ? -1 : a.paidAt > c.paidAt ? 1 : a.id < c.id ? -1 : 1)).map((x) => x.row));
   const drop = p.notasInternas ? -1 : BOOKING_COLUMNS.findIndex((c) => c.key === "internal");
   const bookings: Table = { name: "Reservas", columns: BOOKING_COLUMNS.filter((_, i) => i !== drop), rows: drop < 0 ? bookingRows : bookingRows.map((r) => r.filter((_, i) => i !== drop)) };
   const courtRows: CellValue[][] = [...courts.values()].sort((a, b) => a.court.localeCompare(b.court, "es") || a.currency.localeCompare(b.currency)).map((c) => [c.court, SPORT_LABEL[c.sport] ?? c.sport, yesNo(c.archived), c.total, c.billable, c.finished, c.projected / 100, c.realized / 100, c.collected / 100, c.due / 100, c.currency]);
@@ -227,7 +241,7 @@ export function buildFinanceExport(view: DemoDataset, t: TenantInfo, p: ExportPa
   const filters = { courtId: p.courtId ?? null, sport: p.sport ?? null };
   const money = (c: number) => c / 100;
   const f = financeReport(view, period, filters, 1);
-  guard(f.movements);
+  guard(f.totalRows);
   const act = activityReport(view, period, filters, now);
   const owed = finishedWithBalanceReport(view, period, filters, now, EXPORT_MAX_ROWS);
   const mv: CellValue[][] = movementsInPeriod(view, period, filters).reverse().map((m) => {

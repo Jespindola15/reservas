@@ -16,10 +16,19 @@ const T = 8000; // timeout corto y explícito: una condición que no ocurre fall
 const browser = await chromium.launch({ channel: process.env.CI ? undefined : "chrome", args: ["--enable-precise-memory-info", "--js-flags=--expose-gc"] });
 const out = { generatedAt: new Date().toISOString(), base: BASE, repetitions: N, profiles: {} };
 
-for (const [name, opts] of [["desktop", { viewport: { width: 1440, height: 900 } }], ["mobile", { ...devices["Pixel 7"] }]]) {
+// E5: perfiles con EMULACIÓN (CDP): CPU y red. No son dispositivos reales.
+const THROTTLE = { desktop: { cpu: 1 }, mobile: { cpu: 1 }, "movil-gama-media": { cpu: 4, net: { latency: 150, downloadThroughput: (1.6 * 1024 * 1024) / 8, uploadThroughput: (750 * 1024) / 8 } }, "movil-gama-baja": { cpu: 6, net: { latency: 400, downloadThroughput: (400 * 1024) / 8, uploadThroughput: (400 * 1024) / 8 } } };
+const PROFILES = [["desktop", { viewport: { width: 1440, height: 900 } }], ["mobile", { ...devices["Pixel 7"] }], ["movil-gama-media", { ...devices["Pixel 7"] }], ["movil-gama-baja", { ...devices["Pixel 7"] }]].filter(([n]) => !process.env.ONLY || process.env.ONLY.split(",").includes(n));
+for (const [name, opts] of PROFILES) {
   const ctx = await browser.newContext({ ...opts, locale: "es-AR", timezoneId: "America/Argentina/Buenos_Aires" });
   const page = await ctx.newPage();
-  page.setDefaultTimeout(T);
+  page.setDefaultTimeout(name.startsWith("movil-gama") ? T * 4 : T);
+  const th = THROTTLE[name];
+  if (th && (th.cpu > 1 || th.net)) {
+    const cdp = await ctx.newCDPSession(page);
+    if (th.cpu > 1) await cdp.send("Emulation.setCPUThrottlingRate", { rate: th.cpu });
+    if (th.net) await cdp.send("Network.emulateNetworkConditions", { offline: false, ...th.net });
+  }
   const reqs = [];
   page.on("request", (r) => reqs.push(`${r.method()} ${new URL(r.url()).pathname}`));
   const res = {};

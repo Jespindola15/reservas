@@ -5,8 +5,9 @@ import { localMidnight, todayIn } from "@/modules/booking/time";
  * Períodos de Finanzas y Estadísticas. Copia PURA (sin base de datos) de las funciones del producto real:
  *  - `resolvePeriod`  ← src/modules/dashboard/activity.ts
  *  - `resolveRange`, `delta` ← src/modules/dashboard/stats.ts
- * Esos módulos importan el contexto de base de datos y no pueden cargarse en la demo; la paridad se verifica por revisión de código
- * y con tests/demo/finance-fixture.test.ts y tests/demo/stats-incidents.test.ts (casos del documento de la Entrega 4).
+ * Esos módulos importan el contexto de base de datos y no pueden cargarse en la demo; la paridad se VERIFICA EJECUTANDO ambas implementaciones
+ * contra la misma entrada: tests/integration/parity-demo-real-{finanzas,estadisticas,exportaciones}.test.ts (base PostgreSQL aislada, solo en CI/local de pruebas),
+ * además de tests/demo/finance-fixture.test.ts, stats-incidents.test.ts y parity-fixes.test.ts (sin base de datos).
  */
 
 export const PERIOD_PRESETS = ["hoy", "ayer", "semana", "semana-anterior", "mes", "mes-anterior", "anio", "rango"] as const;

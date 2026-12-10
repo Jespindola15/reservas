@@ -106,7 +106,7 @@ export type ManualBookingInput = {
 };
 
 export function addPayment(ov: DemoOverlay, ctx: Ctx, bookingId: string, kind: DemoPayment["kind"], amount: number, method: DemoPaymentMethod, note: string | null, key?: string): DemoPayment {
-  const p: DemoPayment = { id: nextId(ov, "pay"), bookingId, kind, method, amount, note, paidAt: iso(ctx.now), recordedBy: "demo-owner", ...(key ? { idempotencyKey: key } : {}) };
+  const p: DemoPayment = { id: nextId(ov, "pay"), bookingId, kind, method, amount, note, paidAt: iso(ctx.now), recordedBy: "st-duenio", ...(key ? { idempotencyKey: key } : {}) };
   putEntity(ov, "payments", p);
   return p;
 }
@@ -137,7 +137,7 @@ export function createManualBooking(ov: DemoOverlay, view: DemoDataset, ctx: Ctx
     confirmedAt: pending ? null : now, cancelledAt: null, cancelReason: null, seriesId: null,
     paymentStatus: pending ? "AWAITING_TRANSFER" : null, amountDue: due,
     transferPayerName: null, transferReference: null, transferReportedAt: null, paymentVerifiedAt: null, paymentReceivedAmount: null,
-    createdAt: now, updatedAt: now, version: 1,
+    createdAt: now, updatedAt: now, version: 1, createdBy: "st-duenio",
   };
   putEntity(ov, "bookings", b);
   if (dep > 0) addPayment(ov, ctx, b.id, "DEPOSIT", dep, input.depositMethod ?? "CASH", "Seña registrada al crear la reserva");
@@ -167,6 +167,7 @@ export function rescheduleBooking(ov: DemoOverlay, view: DemoDataset, ctx: Ctx, 
   const next: DemoBooking = {
     ...b, courtId: court.id, startsAt: iso(slot.startsAt), endsAt: iso(new Date(endMs)), operatingDate: slot.operatingDate, durationMinutes: duration,
     priceAmount: price, amountDue: due, updatedAt: iso(ctx.now), version: b.version + 1,
+    reschedules: (b.reschedules ?? 0) + 1, lastRescheduledAt: iso(ctx.now),
   };
   void paid; // el cobrado se conserva; el saldo se recalcula con el nuevo precio (igual que el producto real)
   putEntity(ov, "bookings", next);

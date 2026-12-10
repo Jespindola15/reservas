@@ -27,11 +27,11 @@ export function DemoBar({ mode }: { mode: "admin" | "player" }) {
       <div className={s.bar} role="region" aria-label="Modo demostración">
         <span className={s.barTag}><i aria-hidden /><span>{DEMO_BANNER_TEXT}</span></span>
         <span className={s.barSpacer} />
-        <Link href="/demo" className={s.barBtn}><Icon name="home" size={14} /><span className={s.barLabel}>Inicio de la demo</span></Link>
+        <Link href="/demo" className={s.barBtn} aria-label="Inicio de la demo" title="Inicio de la demo"><Icon name="home" size={14} /><span className={s.barLabel}>Inicio de la demo</span></Link>
         {mode === "admin"
-          ? <Link href="/demo/complejo" className={s.barBtn}><Icon name="user" size={14} /><span className={s.barLabel}>Ver como jugador</span></Link>
-          : <Link href="/demo/panel" className={s.barBtn}><Icon name="dashboard" size={14} /><span className={s.barLabel}>Ver como administrador</span></Link>}
-        <button type="button" className={`${s.barBtn} ${s.barBtnDanger}`} onClick={() => setConfirm(true)}><Icon name="trash" size={14} /><span className={s.barLabel}>Reiniciar demo</span></button>
+          ? <Link href="/demo/complejo" className={s.barBtn} aria-label="Ver como jugador" title="Ver como jugador"><Icon name="user" size={14} /><span className={s.barLabel}>Ver como jugador</span></Link>
+          : <Link href="/demo/panel" className={s.barBtn} aria-label="Ver como administrador" title="Ver como administrador"><Icon name="dashboard" size={14} /><span className={s.barLabel}>Ver como administrador</span></Link>}
+        <button type="button" className={`${s.barBtn} ${s.barBtnDanger}`} onClick={() => setConfirm(true)} aria-label="Reiniciar demo" title="Reiniciar demo"><Icon name="trash" size={14} /><span className={s.barLabel}>Reiniciar demo</span></button>
       </div>
       {confirm ? (
         <div className={s.scrim} onClick={(e) => e.target === e.currentTarget && setConfirm(false)}>

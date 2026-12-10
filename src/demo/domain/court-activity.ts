@@ -11,25 +11,31 @@ export function courtEvents(c: Pick<DemoCourt, "activityLog" | "archivedAt" | "i
 export type Interval = { from: number; to: number };
 
 /**
- * Intervalos [from, to) en los que la cancha estuvo ACTIVA (misma lógica que `buildActivityIntervals` de producción).
- * `reliable=false` cuando el historial no alcanza (cancha inactiva sin ninguna baja registrada): se aplica el comportamiento
- * real (toda la ventana consultada) y la pantalla lo informa.
+ * Intervalos [from, to) en los que la cancha estuvo ACTIVA. PORT EXACTO de `buildActivityIntervals` de producción
+ * (src/modules/dashboard/stats.ts): una cancha nace activa en su alta; cada baja/alta abre o cierra un intervalo; los eventos
+ * redundantes no cambian el estado. `reliable` es verdadero cuando el estado reconstruido coincide con `isActive`; si no
+ * coincide (auditoría incompleta) NO se inventan fechas: la activa cuenta desde su alta y la inactiva queda sin intervalos
+ * (quien llama decide el respaldo y lo marca como no confiable). `nowMs` se conserva por compatibilidad y no se usa (igual que producción).
  */
-export function buildActivityIntervals(c: Pick<DemoCourt, "activityLog" | "archivedAt" | "isActive" | "createdAt">, nowMs: number, historyStartMs: number): { intervals: Interval[]; reliable: boolean } {
+export function buildActivityIntervals(c: Pick<DemoCourt, "activityLog" | "archivedAt" | "isActive" | "createdAt">, _nowMs: number, historyStartMs: number): { intervals: Interval[]; reliable: boolean } {
   const ev = courtEvents(c);
   const created = c.createdAt ? Date.parse(c.createdAt) : historyStartMs;
-  const reliable = c.isActive || ev.some((e) => e.action === "court.deactivated");
   const intervals: Interval[] = [];
-  // Estado inicial: si el primer evento es una baja, estuvo activa antes; si es un alta, estaba inactiva.
-  let active = ev.length === 0 ? c.isActive || !reliable : ev[0]!.action === "court.deactivated";
+  let active = true;
   let since = created;
   for (const e of ev) {
-    const t = Date.parse(e.at);
-    if (e.action === "court.deactivated" && active) { if (t > since) intervals.push({ from: since, to: t }); active = false; }
-    else if (e.action === "court.activated" && !active) { since = Math.max(t, created); active = true; }
+    const t = Math.max(Date.parse(e.at), created);
+    if (e.action === "court.deactivated" && active) {
+      if (t > since) intervals.push({ from: since, to: t });
+      active = false;
+    } else if (e.action === "court.activated" && !active) {
+      active = true;
+      since = t;
+    }
   }
-  if (active && nowMs > since) intervals.push({ from: since, to: Number.MAX_SAFE_INTEGER });
-  return { intervals, reliable };
+  if (active) intervals.push({ from: since, to: Number.POSITIVE_INFINITY });
+  if (active === c.isActive) return { intervals, reliable: true };
+  return { intervals: c.isActive ? [{ from: created, to: Number.POSITIVE_INFINITY }] : [], reliable: false };
 }
 
 /** Solapamiento en ms entre [a0,a1) y [b0,b1). */
