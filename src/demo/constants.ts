@@ -12,7 +12,7 @@ export const DEMO_CORRUPT_BACKUP_KEY = `${DEMO_STORAGE_PREFIX}v1:corrupt-backup`
 export const DEMO_LOCK_NAME = `${DEMO_STORAGE_PREFIX}v1:lock`;
 
 /** Versión del formato del estado persistido Y del generador: si cambia alguno, sube. */
-export const DEMO_SCHEMA_VERSION = 2; // v2: feriados/horarios especiales y bloqueos en el dataset base
+export const DEMO_SCHEMA_VERSION = 3; // v2: feriados y bloqueos en el dataset base · v3: incidencias de pago
 export const DEMO_DEFAULT_SEED = 20_260_101;
 
 export const DEMO_TIMEZONE = "America/Argentina/Buenos_Aires";

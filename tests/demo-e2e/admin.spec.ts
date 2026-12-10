@@ -49,7 +49,9 @@ test("acceso sin sesión, bienvenida y navegación del panel sin peticiones real
     await expect(page).toHaveURL(new RegExp(`/demo/panel/${url}`));
   }
   await page.goto(`${P}/finanzas`);
-  await expect(page.getByText("no está incluido")).toBeVisible();
+  // E4: Finanzas ya es un módulo completo (antes mostraba el aviso de "no incluido").
+  await expect(page.getByRole("heading", { name: "Finanzas", level: 1 })).toBeVisible();
+  await expect(page.getByText("no está incluido")).toHaveCount(0);
   expect(apiCalls(reqs)).toEqual([]);
   expect(reqs.filter((r) => r.startsWith("POST"))).toEqual([]);
   expect(foreign(reqs)).toEqual([]);

@@ -1,6 +1,10 @@
 "use client";
 
 import { confirmTransfer, rejectTransfer } from "@/demo/domain/public";
+import { createIncidentManual, INCIDENT_LABEL, RESOLUTION_LABEL, resolveIncident } from "@/demo/domain/incidents";
+import { transferState, TRANSFER_STATES } from "@/demo/exports/datasets";
+import { INCIDENT_KINDS, INCIDENT_RESOLUTIONS, type DemoIncidentKind, type DemoIncidentResolution } from "@/demo/types";
+import { ExportDialog } from "../_ui/ExportDialog";
 import { formatMoney } from "@/modules/booking/pricing";
 import type { DemoBooking } from "@/demo/types";
 import { useDemo } from "../_state/DemoProvider";
@@ -8,7 +12,8 @@ import { useQuery } from "../_state/useQuery";
 import { ActionForm, BASE, Link, STATUS_LABEL, ui, useFmt } from "../_ui/kit";
 import styles from "../_ui/transfers.module.css";
 
-const TABS = [{ key: "informadas", label: "Informadas" }, { key: "pendientes", label: "Esperando transferencia" }, { key: "todas", label: "Historial" }] as const;
+const TABS = [{ key: "informadas", label: "Informadas" }, { key: "pendientes", label: "Esperando transferencia" }, { key: "incidencias", label: "Incidencias" }, { key: "todas", label: "Historial" }] as const;
+const STATE_LABEL: Record<string, string> = { todas: "Todos los estados", informadas: "Informadas por verificar", esperando: "Esperando transferencia", verificadas: "Verificadas", rechazadas: "Rechazadas", vencidas: "Vencidas", canceladas: "Canceladas" };
 const pesos = (cents: number | null) => (cents === null ? "" : String(Math.round(cents / 100)));
 
 function remaining(until: string | null, now: Date) {
@@ -29,12 +34,17 @@ export function Transferencias() {
   const courtOf = (id: string) => view.courts.find((c) => c.id === id)?.name ?? "";
   const live = (b: DemoBooking) => b.status === "PENDING" && !(b.expiresAt && Date.parse(b.expiresAt) <= now.getTime());
   const all = view.bookings.filter((b) => b.source === "ONLINE" && (b.paymentStatus === "AWAITING_TRANSFER" || b.paymentStatus === "TRANSFER_REPORTED" || b.paymentStatus === "VERIFIED"));
+  const openIncidents = view.incidents.filter((i) => i.status === "OPEN");
   const counts = {
     informadas: all.filter((b) => live(b) && b.paymentStatus === "TRANSFER_REPORTED").length,
     pendientes: all.filter((b) => live(b) && b.paymentStatus === "AWAITING_TRANSFER").length,
+    incidencias: openIncidents.length,
   };
+  const stFilter = TRANSFER_STATES.includes(q.get("st") as never) ? q.get("st")! : "todas";
+  const from = q.get("desde") ?? "", to = q.get("hasta") ?? "";
+  const dayOf = (b: DemoBooking) => (b.transferReportedAt ?? b.createdAt).slice(0, 10);
   const rows = all
-    .filter((b) => (estado === "todas" ? true : live(b) && b.paymentStatus === (estado === "pendientes" ? "AWAITING_TRANSFER" : "TRANSFER_REPORTED")))
+    .filter((b) => (estado === "todas" ? (stFilter === "todas" || transferState(b, now) === stFilter) && (!from || dayOf(b) >= from) && (!to || dayOf(b) <= to) : live(b) && b.paymentStatus === (estado === "pendientes" ? "AWAITING_TRANSFER" : "TRANSFER_REPORTED")))
     .filter((b) => !text || [b.customerName, b.transferPayerName ?? "", b.code, b.transferReference ?? "", pesos(b.amountDue)].some((s) => s.toLowerCase().includes(text)))
     .sort((a, b) => (a.transferReportedAt ?? a.createdAt).localeCompare(b.transferReportedAt ?? b.createdAt));
 
@@ -46,6 +56,7 @@ export function Transferencias() {
           <h1>Transferencias por verificar</h1>
           <p className={ui.muted}>Revisá en tu cuenta bancaria que el dinero haya llegado antes de confirmar. Una transferencia informada por el jugador todavía no es un pago verificado.</p>
         </div>
+        <ExportDialog view={view} now={now} kind="transferencias" />
       </header>
       <p className={`${ui.alert} ${ui.alertInfo}`} role="note">Demostración: las transferencias son simuladas, no hay ninguna cuenta bancaria real.</p>
       <nav className={styles.tabs} aria-label="Estado">
@@ -58,6 +69,16 @@ export function Transferencias() {
           );
         })}
       </nav>
+      {estado === "incidencias" ? <Incidencias /> : null}
+      {estado === "todas" ? (
+        <div className={ui.toolbar} style={{ gap: "0.6rem", flexWrap: "wrap", alignItems: "flex-end" }}>
+          <label className={ui.field}><span className={ui.label}>Estado</span>
+            <select className={ui.select} value={stFilter} onChange={(e) => setQ({ st: e.target.value })}>{TRANSFER_STATES.map((k) => <option key={k} value={k}>{STATE_LABEL[k]}</option>)}</select></label>
+          <label className={ui.field}><span className={ui.label}>Desde</span><input className={ui.input} type="date" value={from} onChange={(e) => setQ({ desde: e.target.value })} /></label>
+          <label className={ui.field}><span className={ui.label}>Hasta</span><input className={ui.input} type="date" value={to} onChange={(e) => setQ({ hasta: e.target.value })} /></label>
+        </div>
+      ) : null}
+      {estado !== "incidencias" ? (<>
       <label className={ui.field} style={{ maxWidth: 420 }}>
         <span className={ui.label}>Buscar transferencias</span>
         <input className={ui.input} type="search" placeholder="Jugador, titular, código, n.º de operación o importe" defaultValue={q.get("q") ?? ""} onChange={(e) => setQ({ q: e.target.value })} />
@@ -105,7 +126,16 @@ export function Transferencias() {
                     {b.transfer ? <><dt>Cuenta mostrada</dt><dd>{[b.transfer.alias, b.transfer.cbuCvu, b.transfer.holderName].filter(Boolean).join(" · ")} (ficticia)</dd></> : null}
                     {b.paymentReceivedAmount !== null ? <><dt>Recibido</dt><dd>{formatMoney(b.paymentReceivedAmount, b.currency)}</dd></> : null}
                     {b.paymentVerifiedAt ? <><dt>Verificado</dt><dd>{dt(b.paymentVerifiedAt)}</dd></> : null}
+                    {b.paymentReference ? <><dt>N.º verificado</dt><dd>{b.paymentReference}</dd></> : null}
                   </dl>
+                  {b.paymentStatus === "TRANSFER_REPORTED" || b.paymentStatus === "VERIFIED" ? (
+                    <figure className={styles.receipt} data-testid="receipt" aria-label="Comprobante ilustrativo" style={{ margin: "0.6rem 0", padding: "0.8rem", border: "1px dashed var(--border)", borderRadius: 8 }}>
+                      <figcaption><strong>Comprobante ilustrativo (ficticio)</strong></figcaption>
+                      <p className={ui.faint} style={{ margin: 0 }}>Transferencia de {b.transferPayerName ?? b.customerName} por {formatMoney(b.amountDue, b.currency)}{b.transferReference ? ` · operación ${b.transferReference}` : ""}. No es un archivo subido por el jugador: la demostración no guarda comprobantes reales.</p>
+                    </figure>
+                  ) : null}
+                  {view.incidents.filter((i) => i.bookingId === b.id).map((i) => <p key={i.id} className={ui.faint} style={{ margin: 0 }}>Incidencia: {INCIDENT_LABEL[i.kind]} · {i.status === "OPEN" ? "abierta" : "resuelta"}</p>)}
+                  <IncidentForm bookingId={b.id} />
                 </details>
                 <div className={styles.actions}>
                   {pending ? (
@@ -141,11 +171,13 @@ export function Transferencias() {
                           submitLabel="Rechazar reserva" variant="danger" className={ui.stack}
                           confirm={{ title: `¿Rechazar ${b.code}?`, body: "El horario quedará libre y se avisará al jugador con el motivo (simulado).", confirmLabel: "Sí, rechazar" }}
                           onSubmit={async (fd) => {
-                            const r = await run((ov, v, ctx) => rejectTransfer(ov, v, ctx, b.id, String(fd.get("reason") ?? ""), b.version), `Reserva ${b.code} rechazada. El horario quedó libre.`);
+                            const r = await run((ov, v, ctx) => rejectTransfer(ov, v, ctx, b.id, String(fd.get("reason") ?? ""), b.version, fd.get("moneyReceived") === "on" ? { received: true, amount: Math.round(Number(String(fd.get("moneyAmount") ?? "0").replace(",", ".")) * 100) || undefined } : undefined), `Reserva ${b.code} rechazada. El horario quedó libre.`);
                             return r.ok ? null : { ok: false, message: r.error };
                           }}
                         >
                           <label className={ui.field}><span className={ui.label}>Motivo (lo ve el jugador)</span><input className={ui.input} name="reason" required minLength={3} maxLength={300} placeholder="No recibimos la transferencia" /></label>
+                          <label className={ui.field} style={{ flexDirection: "row", gap: "0.5rem", alignItems: "center" }}><input type="checkbox" name="moneyReceived" /><span>Ya recibí dinero de esta reserva (se abre una incidencia para devolverlo)</span></label>
+                          <label className={ui.field}><span className={ui.label}>Importe recibido (pesos, opcional)</span><input className={ui.input} name="moneyAmount" inputMode="decimal" /></label>
                         </ActionForm>
                       </details>
                     </>
@@ -157,6 +189,76 @@ export function Transferencias() {
           })}
         </ul>
       )}
+      </>) : null}
     </>
+  );
+}
+
+
+function IncidentForm({ bookingId }: { bookingId: string }) {
+  const { run } = useDemo();
+  return (
+    <details className={styles.action}>
+      <summary className={`${ui.button} ${ui.buttonSmall} ${ui.buttonSecondary}`}>Registrar incidencia</summary>
+      <ActionForm
+        submitLabel="Registrar incidencia" className={ui.stack} resetOnSuccess
+        onSubmit={async (fd) => {
+          const raw = String(fd.get("amount") ?? "").trim();
+          const r = await run((ov, v, ctx) => createIncidentManual(ov, v, ctx, bookingId, { kind: String(fd.get("kind")) as DemoIncidentKind, amount: raw ? Math.round(Number(raw.replace(",", ".")) * 100) : null, notes: String(fd.get("notes") ?? "") }), "Incidencia registrada.");
+          return r.ok ? null : { ok: false, message: r.error };
+        }}
+      >
+        <label className={ui.field}><span className={ui.label}>Tipo</span><select className={ui.select} name="kind" defaultValue="OTHER">{INCIDENT_KINDS.map((k) => <option key={k} value={k}>{INCIDENT_LABEL[k]}</option>)}</select></label>
+        <label className={ui.field}><span className={ui.label}>Importe involucrado (pesos, opcional)</span><input className={ui.input} name="amount" inputMode="decimal" /></label>
+        <label className={ui.field}><span className={ui.label}>Nota (opcional)</span><input className={ui.input} name="notes" maxLength={500} /></label>
+      </ActionForm>
+    </details>
+  );
+}
+
+function Incidencias() {
+  const { view, run } = useDemo();
+  const [q, setQ] = useQuery();
+  const { dt } = useFmt(view.tenant.timezone, view.tenant.currency);
+  const filt = q.get("inc") === "resueltas" ? "RESOLVED" : q.get("inc") === "todas" ? null : "OPEN";
+  const list = view.incidents.filter((i) => !filt || i.status === filt).sort((a, b) => (a.status === b.status ? b.createdAt.localeCompare(a.createdAt) : a.status === "OPEN" ? -1 : 1));
+  return (
+    <section aria-label="Incidencias de pago" data-testid="incidents">
+      <label className={ui.field} style={{ maxWidth: 260 }}><span className={ui.label}>Mostrar</span>
+        <select className={ui.select} value={q.get("inc") ?? "abiertas"} onChange={(e) => setQ({ inc: e.target.value })}><option value="abiertas">Abiertas</option><option value="resueltas">Resueltas</option><option value="todas">Todas</option></select></label>
+      {list.length === 0 ? <p className={ui.empty}>No hay incidencias {filt === "OPEN" ? "abiertas" : "con este filtro"}.</p> : (
+        <ul className={styles.list}>
+          {list.map((i) => {
+            const b = view.bookings.find((x) => x.id === i.bookingId);
+            return (
+              <li key={i.id} className={`${ui.card} ${styles.item}`} data-incident={i.kind}>
+                <div className={styles.summary}>
+                  <div className={styles.summaryMain}><strong>{INCIDENT_LABEL[i.kind]}</strong><span className={ui.muted}>{b ? `${b.customerName} · ${b.code}` : "Reserva"} · {dt(i.createdAt)}</span></div>
+                  <div className={styles.summarySide}>{i.amount !== null ? <strong className={styles.amount}>{formatMoney(i.amount, b?.currency ?? view.tenant.currency)}</strong> : null}<span className={`${ui.badge} ${i.status === "OPEN" ? ui.badgePENDING : ui.badgeCONFIRMED}`}>{i.status === "OPEN" ? "Abierta" : "Resuelta"}</span></div>
+                </div>
+                {i.notes ? <p className={ui.faint} style={{ margin: 0 }}>{i.notes}</p> : null}
+                {i.status === "RESOLVED" && i.resolution ? <p className={ui.faint} style={{ margin: 0 }}>{RESOLUTION_LABEL[i.resolution]}{i.resolvedAt ? ` · ${dt(i.resolvedAt)}` : ""}</p> : null}
+                <div className={styles.actions}>
+                  {i.status === "OPEN" ? (
+                    <details className={styles.action}>
+                      <summary className={`${ui.button} ${ui.buttonSmall}`}>Resolver</summary>
+                      <ActionForm submitLabel="Marcar como resuelta" className={ui.stack}
+                        onSubmit={async (fd) => {
+                          const r = await run((ov, v, ctx) => resolveIncident(ov, v, ctx, i.id, String(fd.get("resolution")) as DemoIncidentResolution, String(fd.get("notes") ?? "")), "Incidencia resuelta.");
+                          return r.ok ? null : { ok: false, message: r.error };
+                        }}>
+                        <label className={ui.field}><span className={ui.label}>Resolución</span><select className={ui.select} name="resolution">{INCIDENT_RESOLUTIONS.map((k) => <option key={k} value={k}>{RESOLUTION_LABEL[k]}</option>)}</select></label>
+                        <label className={ui.field}><span className={ui.label}>Nota (opcional)</span><input className={ui.input} name="notes" maxLength={500} /></label>
+                      </ActionForm>
+                    </details>
+                  ) : null}
+                  {b ? <Link className={`${ui.button} ${ui.buttonSmall} ${ui.buttonGhost}`} href={`${BASE}/reservas/${b.id}`}>Ver reserva</Link> : null}
+                </div>
+              </li>
+            );
+          })}
+        </ul>
+      )}
+    </section>
   );
 }

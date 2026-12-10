@@ -366,7 +366,7 @@ export function generateDataset(opts: GenerateOptions = {}): DemoDataset {
       { id: "st-recepcion-1", name: "Lucía Demo", email: "lucia@example.com", role: "STAFF" },
       { id: "st-recepcion-2", name: "Dante Demo", email: "dante@example.com", role: "STAFF" },
     ],
-    reviews, messages, exceptions, blocks,
+    reviews, messages, exceptions, blocks, incidents: [], messageEvents: [], templates: [],
   };
 }
 

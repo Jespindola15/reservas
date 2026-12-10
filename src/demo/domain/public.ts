@@ -7,6 +7,7 @@ import { bookingFinancial, paidTotals } from "./finance";
 import { addPayment, newCode, resolveCustomer, type Ctx } from "./mutations";
 import { amountDueFor, priceFor } from "./rules";
 import { indexOf } from "./view-index";
+import { openIncident } from "./incidents";
 
 /**
  * Reserva online simulada. Replica `createBookingAttempt`, `reportTransferInTx`, `confirmTransfer`,
@@ -137,10 +138,18 @@ export function reportTransfer(ov: DemoOverlay, view: DemoDataset, ctx: Ctx, boo
   const b = mustBooking(view, bookingId);
   if (b.paymentStatus === "TRANSFER_REPORTED") throw new DemoError("ALREADY_PROCESSED");
   const expired = b.status === "EXPIRED" || (b.status === "PENDING" && b.expiresAt !== null && Date.parse(b.expiresAt) <= ctx.now.getTime());
-  if (expired && b.paymentStatus === "AWAITING_TRANSFER") return { status: "late" }; // nunca se reconfirma sola
+  if (expired && b.paymentStatus === "AWAITING_TRANSFER") {
+    // Nunca se reconfirma sola: queda una incidencia para que el complejo decida (una sola mientras esté abierta).
+    openIncident(ov, view, ctx, b.id, "LATE_TRANSFER", b.amountDue, rawReference ? `Referencia informada: ${normalizeReference(rawReference) ?? "—"}` : "El jugador informó la transferencia después del plazo.");
+    return { status: "late" };
+  }
   if (b.status !== "PENDING" || b.paymentStatus !== "AWAITING_TRANSFER") throw new DemoError("TRANSFER_NOT_PENDING");
   const reviewUntil = iso(new Date(ctx.now.getTime() + (b.transfer?.reviewWindowMinutes ?? view.paymentSettings.reviewWindowMinutes) * 60_000));
-  putEntity(ov, "bookings", { ...b, paymentStatus: "TRANSFER_REPORTED", transferReportedAt: iso(ctx.now), transferReference: normalizeReference(rawReference), expiresAt: reviewUntil, updatedAt: iso(ctx.now), version: b.version + 1 });
+  const ref = normalizeReference(rawReference);
+  putEntity(ov, "bookings", { ...b, paymentStatus: "TRANSFER_REPORTED", transferReportedAt: iso(ctx.now), transferReference: ref, expiresAt: reviewUntil, updatedAt: iso(ctx.now), version: b.version + 1 });
+  if (ref && view.bookings.some((o) => o.id !== b.id && (o.transferReference === ref || o.paymentReference === ref))) {
+    openIncident(ov, view, ctx, b.id, "DUPLICATE_REFERENCE", b.amountDue, `El n.º de operación ${ref} ya figura en otra reserva.`);
+  }
   addMessage(ov, ctx, b, "TRANSFER_PENDING", `(Simulado) Transferencia informada de la reserva ${b.code}: pendiente de verificación.`);
   return { status: "reported", reviewUntil };
 }
@@ -158,15 +167,18 @@ export function confirmTransfer(ov: DemoOverlay, view: DemoDataset, ctx: Ctx, bo
   if (diff < 0 && input.difference !== "ACCEPT_PARTIAL") throw new DemoError("AMOUNT_MISMATCH", { expected: b.amountDue, received: input.receivedAmount });
   if (diff > 0 && input.difference !== "ACCEPT_OVERPAID") throw new DemoError("AMOUNT_MISMATCH", { expected: b.amountDue, received: input.receivedAmount });
   const reference = normalizeReference(input.reference) ?? normalizeReference(b.transferReference);
+  if (reference && view.bookings.some((o) => o.id !== b.id && o.paymentReference === reference)) throw new DemoError("REFERENCE_ALREADY_USED");
   const now = iso(ctx.now);
-  const next: DemoBooking = { ...b, status: "CONFIRMED", confirmedAt: now, expiresAt: null, paymentStatus: "VERIFIED", paymentVerifiedAt: now, paymentReceivedAmount: input.receivedAmount, transferReference: reference ?? b.transferReference, updatedAt: now, version: b.version + 1 };
+  const next: DemoBooking = { ...b, paymentReference: reference, status: "CONFIRMED", confirmedAt: now, expiresAt: null, paymentStatus: "VERIFIED", paymentVerifiedAt: now, paymentReceivedAmount: input.receivedAmount, transferReference: reference ?? b.transferReference, updatedAt: now, version: b.version + 1 };
   putEntity(ov, "bookings", next);
   if (input.receivedAmount > 0) addPayment(ov, ctx, b.id, b.priceAmount !== null && input.receivedAmount >= b.priceAmount ? "PAYMENT" : "DEPOSIT", input.receivedAmount, "TRANSFER", clean(input.note).slice(0, 300) || "Transferencia verificada");
+  if (diff < 0) openIncident(ov, view, ctx, b.id, "UNDERPAID", -diff, `Se esperaba ${b.amountDue} y se recibió ${input.receivedAmount} (centavos). Diferencia aceptada.`);
+  if (diff > 0) openIncident(ov, view, ctx, b.id, "OVERPAID", diff, `Se esperaba ${b.amountDue} y se recibió ${input.receivedAmount} (centavos). Hay que devolver la diferencia.`);
   addMessage(ov, ctx, b, "BOOKING_CONFIRMED", `(Simulado) ¡Reserva ${b.code} confirmada! El complejo verificó tu pago.`);
   return next;
 }
 
-export function rejectTransfer(ov: DemoOverlay, view: DemoDataset, ctx: Ctx, bookingId: string, reason: string, expectedVersion: number): DemoBooking {
+export function rejectTransfer(ov: DemoOverlay, view: DemoDataset, ctx: Ctx, bookingId: string, reason: string, expectedVersion: number, money?: { received: boolean; amount?: number | null }): DemoBooking {
   const b = mustBooking(view, bookingId);
   if (b.status !== "PENDING" || b.version !== expectedVersion) throw new DemoError("ALREADY_PROCESSED");
   const why = clean(reason);
@@ -174,6 +186,8 @@ export function rejectTransfer(ov: DemoOverlay, view: DemoDataset, ctx: Ctx, boo
   const now = iso(ctx.now);
   const next: DemoBooking = { ...b, status: "REJECTED", cancelledAt: now, cancelReason: why, expiresAt: null, updatedAt: now, version: b.version + 1 };
   putEntity(ov, "bookings", next);
+  // Si el complejo SÍ recibió plata, el rechazo deja una incidencia (el dinero no se cuenta como cobrado).
+  if (money?.received) openIncident(ov, view, ctx, b.id, "PAID_BUT_REJECTED", money.amount ?? b.amountDue, `Reserva rechazada con dinero recibido. Motivo: ${why}`);
   addMessage(ov, ctx, b, "BOOKING_CANCELLED", `(Simulado) Reserva ${b.code} rechazada: ${why}`);
   return next;
 }

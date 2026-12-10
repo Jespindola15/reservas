@@ -37,6 +37,7 @@ const MESSAGES = {
   TOO_FAR_AHEAD: "Todavía no se puede reservar con tanta anticipación.",
   PAYMENTS_NOT_CONFIGURED: "El complejo todavía no configuró sus datos de cobro.",
   AMOUNT_UNAVAILABLE: "No se pudo calcular el importe a transferir.",
+  REFERENCE_ALREADY_USED: "Ese número de operación ya se usó para confirmar otra reserva.",
   NOT_FOUND: "No encontramos lo que buscabas.",
 } as const;
 

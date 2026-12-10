@@ -1,9 +1,9 @@
 import type { CollectionName, DemoDataset, DemoOverlay, Patch } from "../types";
 
-export const COLLECTIONS: readonly CollectionName[] = ["courts", "customers", "bookings", "payments", "series", "staff", "reviews", "messages", "exceptions", "blocks"];
+export const COLLECTIONS: readonly CollectionName[] = ["courts", "customers", "bookings", "payments", "series", "staff", "reviews", "messages", "exceptions", "blocks", "incidents", "messageEvents", "templates"];
 
 export function emptyOverlay(): DemoOverlay {
-  return { courts: {}, customers: {}, bookings: {}, payments: {}, series: {}, staff: {}, reviews: {}, messages: {}, exceptions: {}, blocks: {}, tenant: null, paymentSettings: null, idSeq: 0 };
+  return { courts: {}, customers: {}, bookings: {}, payments: {}, series: {}, staff: {}, reviews: {}, messages: {}, exceptions: {}, blocks: {}, incidents: {}, messageEvents: {}, templates: {}, tenant: null, paymentSettings: null, idSeq: 0 };
 }
 
 export function overlayIsEmpty(ov: DemoOverlay): boolean {
@@ -44,6 +44,9 @@ export function materialize(base: DemoDataset, ov: DemoOverlay): DemoDataset {
     messages: mergeCollection(base.messages, ov.messages),
     exceptions: mergeCollection(base.exceptions, ov.exceptions),
     blocks: mergeCollection(base.blocks, ov.blocks),
+    incidents: mergeCollection(base.incidents, ov.incidents),
+    messageEvents: mergeCollection(base.messageEvents, ov.messageEvents),
+    templates: mergeCollection(base.templates, ov.templates),
   };
 }
 

@@ -11,7 +11,7 @@ const overlaySchema = z.object({
   courts: entityPatch, customers: entityPatch, bookings: entityPatch, payments: entityPatch,
   series: entityPatch, staff: entityPatch, reviews: entityPatch, messages: entityPatch,
   // Estados guardados antes de existir estas colecciones se leen como vacíos.
-  exceptions: entityPatch.default({}), blocks: entityPatch.default({}),
+  exceptions: entityPatch.default({}), blocks: entityPatch.default({}), incidents: entityPatch.default({}), messageEvents: entityPatch.default({}), templates: entityPatch.default({}),
   tenant: z.union([z.null(), z.record(z.string(), z.unknown())]),
   paymentSettings: z.union([z.null(), z.record(z.string(), z.unknown())]),
   idSeq: z.number().int().min(0),
@@ -31,6 +31,8 @@ const persistedSchema = z.object({
 export const MIGRATIONS: Record<number, (p: DemoPersisted) => DemoPersisted> = {
   // v1 -> v2: se agregan las colecciones `exceptions` y `blocks` (el esquema las completa vacías); los cambios del visitante se conservan.
   1: (p) => p,
+  // v2 -> v3: colección `incidents` (incidencias de pago) y metadatos de actividad de canchas; los cambios del visitante se conservan.
+  2: (p) => p,
 };
 
 export type ParseResult =

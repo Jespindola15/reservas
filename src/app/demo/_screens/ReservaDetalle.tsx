@@ -9,6 +9,7 @@ import { bookingFinancial, bookingOperational, paidTotals } from "@/demo/domain/
 import { cancelSeries, changeBookingStatus, recordPayment, rescheduleBooking, settleBalance, updateBookingNotes, voidPayment } from "@/demo/domain/mutations";
 import { indexOf } from "@/demo/domain/view-index";
 import { useDemo } from "../_state/DemoProvider";
+import { WhatsAppButton } from "../_ui/WhatsApp";
 import styles from "../_ui/detail.module.css";
 import { ActionForm, BASE, Link, METHODS, SettleButton, ui, useFmt, type Result } from "../_ui/kit";
 
@@ -64,6 +65,7 @@ export function ReservaDetalle({ id }: { id: string }) {
         <div>
           <p className={ui.eyebrow}><Link href={`${BASE}/reservas`}>Reservas</Link> / {b.code}</p>
           <h1>{b.customerName}</h1>
+          <WhatsAppButton bookingId={b.id} name={b.customerName} />
         </div>
         <BookingStates state={state} paymentStatus={b.paymentStatus} money={money} currency={b.currency} />
       </header>

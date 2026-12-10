@@ -6,6 +6,7 @@ import Link from "@/components/Link";
 import { Icon } from "@/components/shell/icons";
 import ui from "@/components/ui.module.css";
 import { DemoBar } from "./DemoBar";
+import { WhatsAppHost } from "./WhatsApp";
 import s from "./demo.module.css";
 import { useDemo } from "../_state/DemoProvider";
 import { getDashboardView } from "@/demo/domain/selectors";
@@ -63,6 +64,7 @@ export function DemoPanelShell({ children }: { children: React.ReactNode }) {
         >
           <Suspense fallback={null}>{children}</Suspense>
         </AppShell>
+        <WhatsAppHost />
       </div>
     </>
   );

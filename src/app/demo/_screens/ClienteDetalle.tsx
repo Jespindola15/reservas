@@ -5,6 +5,7 @@ import { formatMoney } from "@/modules/booking/pricing";
 import { updateCustomerNotes } from "@/demo/domain/mutations";
 import { customerDetailView } from "@/demo/domain/selectors";
 import { useDemo } from "../_state/DemoProvider";
+import { WhatsAppButton } from "../_ui/WhatsApp";
 import { ActionForm, BASE, Link, ui, useFmt } from "../_ui/kit";
 
 export function ClienteDetalle({ id }: { id: string }) {
@@ -37,7 +38,7 @@ export function ClienteDetalle({ id }: { id: string }) {
   return (
     <>
       <header className={ui.pageHeader}>
-        <div><p className={ui.eyebrow}><Link href={`${BASE}/clientes`}>Clientes</Link></p><h1>{c.name}</h1></div>
+        <div><p className={ui.eyebrow}><Link href={`${BASE}/clientes`}>Clientes</Link></p><h1>{c.name}</h1><WhatsAppButton customerId={c.id} name={c.name} /></div>
         <div className={ui.row}>
           <Link href={`${BASE}/calendario?nueva=1&cliente=${c.id}`} className={ui.button}>+ Nueva reserva</Link>
         </div>

@@ -5,6 +5,7 @@ import { canSettle } from "@/modules/booking/states";
 import { FINANCE_FILTER_LABEL, listBookingsView } from "@/demo/domain/selectors";
 import { settleBalance } from "@/demo/domain/mutations";
 import { useDemo } from "../_state/DemoProvider";
+import { ExportDialog } from "../_ui/ExportDialog";
 import { useQuery } from "../_state/useQuery";
 import { BASE, FilterBar, Link, Pager, SettleButton, STATUS_LABEL, ui, useFmt } from "../_ui/kit";
 
@@ -32,6 +33,7 @@ export function Reservas() {
           <p className={ui.muted}>Buscá y revisá reservas pasadas y futuras. Para ver horarios libres, usá el Calendario.</p>
         </div>
         <div className={ui.row}>
+          <ExportDialog view={view} now={now} kind="reservas" />
           <Link href={`${BASE}/reservas/fijos`} className={`${ui.button} ${ui.buttonSecondary}`}>Turnos fijos</Link>
           <Link href={`${BASE}/calendario?nueva=1`} className={ui.button}>+ Reserva manual</Link>
         </div>

@@ -31,6 +31,12 @@ export type DemoTenant = {
   cancellationPolicy: string;
   depositNote: string;
   services: string[];
+  /** Preferencias de avisos (SIMULADAS: no se envía ningún email). */
+  notificationPrefs?: { enabled: boolean; notifyPlayers: boolean; reminder24: boolean; reminder2: boolean; notifyOwner: boolean; digestEnabled: boolean; digestHour: number };
+  /** Pasos de la puesta en marcha marcados a mano (6 = reglas revisadas, 2 = omitido, 7 = terminada). */
+  onboardingDone?: number[];
+  /** Avisos de la bandeja ya leídos (ids derivados). */
+  readNotices?: string[];
 };
 
 export type DemoPaymentSettings = {
@@ -64,6 +70,10 @@ export type DemoCourt = {
   lighting: boolean;
   /** Clave de una imagen LOCAL (nunca una URL externa). */
   imageKey: string;
+  /** Alta de la cancha (si falta, rige el inicio del historial). Base de la capacidad histórica. */
+  createdAt?: string;
+  /** Altas/bajas de actividad (como la auditoría `court.activated/deactivated` del producto real). Si falta, se deriva de `archivedAt`. */
+  activityLog?: { action: "court.activated" | "court.deactivated"; at: string }[];
   schedule: ScheduleRule[];
   priceRules: PriceRule[];
 };
@@ -117,6 +127,8 @@ export type DemoBooking = {
   transfer?: DemoTransferSnapshot;
   /** Clave de la operación: reenviar el mismo formulario no duplica la reserva. */
   idempotencyKey?: string;
+  /** Referencia bancaria verificada (normalizada). Una misma referencia no puede confirmar dos reservas. */
+  paymentReference?: string | null;
 };
 
 export type DemoTransferSnapshot = {
@@ -204,6 +216,38 @@ export type DemoBlock = {
   createdAt: string;
 };
 
+export const INCIDENT_KINDS = ["LATE_TRANSFER", "PAID_BUT_EXPIRED", "PAID_BUT_REJECTED", "REFUND", "UNDERPAID", "OVERPAID", "DUPLICATE_REFERENCE", "OTHER"] as const;
+export type DemoIncidentKind = (typeof INCIDENT_KINDS)[number];
+export const INCIDENT_RESOLUTIONS = ["REFUNDED_EXTERNALLY", "RESCHEDULED", "NO_PAYMENT_RECEIVED", "OTHER"] as const;
+export type DemoIncidentResolution = (typeof INCIDENT_RESOLUTIONS)[number];
+
+/** Incidencia de pago (igual que `PaymentIncident` del producto real). */
+export type DemoIncident = {
+  id: string;
+  bookingId: string;
+  kind: DemoIncidentKind;
+  status: "OPEN" | "RESOLVED";
+  amount: number | null;
+  notes: string | null;
+  resolution: DemoIncidentResolution | null;
+  createdAt: string;
+  resolvedAt: string | null;
+};
+
+/** Mensaje de WhatsApp PREPARADO por el equipo (como `MessageEvent` real). Nunca implica envío: la demo no abre chats ni envía nada. */
+export type DemoMessageEvent = {
+  id: string;
+  bookingId: string | null;
+  customerId: string | null;
+  kind: string;
+  /** PREPARED: se generó/copió. MARKED_SENT: el equipo lo marcó a mano como enviado (SIMULADO). Nunca «entregado» ni «leído». */
+  status: "PREPARED" | "MARKED_SENT";
+  createdAt: string;
+};
+
+/** Plantilla de mensaje personalizada del complejo (id = tipo de mensaje). */
+export type DemoTemplate = { id: string; kind: string; body: string; updatedAt: string };
+
 export type DemoMeta = {
   schemaVersion: number;
   seed: number;
@@ -228,10 +272,13 @@ export type DemoDataset = {
   messages: DemoMessage[];
   exceptions: DemoException[];
   blocks: DemoBlock[];
+  incidents: DemoIncident[];
+  messageEvents: DemoMessageEvent[];
+  templates: DemoTemplate[];
 };
 
 export type Patch<T> = Record<string, T | null>; // null = eliminado
-export type CollectionName = "courts" | "customers" | "bookings" | "payments" | "series" | "staff" | "reviews" | "messages" | "exceptions" | "blocks";
+export type CollectionName = "courts" | "customers" | "bookings" | "payments" | "series" | "staff" | "reviews" | "messages" | "exceptions" | "blocks" | "incidents" | "messageEvents" | "templates";
 
 /** Cambios del visitante sobre el dataset base (lo único que se persiste además de la receta). */
 export type DemoOverlay = {
@@ -245,6 +292,9 @@ export type DemoOverlay = {
   messages: Patch<DemoMessage>;
   exceptions: Patch<DemoException>;
   blocks: Patch<DemoBlock>;
+  incidents: Patch<DemoIncident>;
+  messageEvents: Patch<DemoMessageEvent>;
+  templates: Patch<DemoTemplate>;
   tenant: Partial<DemoTenant> | null;
   paymentSettings: Partial<DemoPaymentSettings> | null;
   /** Contador para ids nuevos del visitante. */

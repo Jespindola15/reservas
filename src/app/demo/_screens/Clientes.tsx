@@ -4,6 +4,7 @@ import { useState } from "react";
 import { formatMoney } from "@/modules/booking/pricing";
 import { findDuplicates, listCustomersView } from "@/demo/domain/selectors";
 import { useDemo } from "../_state/DemoProvider";
+import { ExportDialog } from "../_ui/ExportDialog";
 import { useQuery } from "../_state/useQuery";
 import { BASE, Link, Pager, ui, useFmt } from "../_ui/kit";
 
@@ -22,6 +23,7 @@ export function Clientes() {
     <>
       <header className={ui.pageHeader}>
         <div><p className={ui.eyebrow}>Gestión</p><h1>Clientes</h1></div>
+        <ExportDialog view={view} now={now} kind="clientes" />
       </header>
       <form className={ui.toolbar} role="search" onSubmit={(e) => { e.preventDefault(); setQ({ q: shown.trim(), page: null }); setText(null); }}>
         <label className="sr-only" htmlFor="q">Buscar cliente</label>

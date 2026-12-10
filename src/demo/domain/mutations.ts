@@ -10,6 +10,7 @@ import { DemoError } from "./errors";
 import { paidTotals } from "./finance";
 import { amountDueFor, depositOf, priceFor, SERIES_MAX_WEEKS, TRANSITIONS } from "./rules";
 import { indexOf } from "./view-index";
+import { courtEvents } from "./court-activity";
 
 /**
  * Acciones del visitante. Cada una recibe la vista efectiva y el overlay (dentro de `store.commit`) y escribe SOLO el overlay.
@@ -345,13 +346,14 @@ function validateCourt(view: DemoDataset, i: CourtInput, selfId?: string) {
   return { name, durations: [...new Set(durations)].sort((a, b) => a - b), step };
 }
 
-export function createCourt(ov: DemoOverlay, view: DemoDataset, _ctx: Ctx, input: CourtInput): DemoCourt {
+export function createCourt(ov: DemoOverlay, view: DemoDataset, ctx: Ctx, input: CourtInput): DemoCourt {
   const v = validateCourt(view, input);
   const court: DemoCourt = {
     id: nextId(ov, "ct"), name: v.name, sport: input.sport, description: clean(input.description).slice(0, 500), isActive: true, archivedAt: null,
     slotStepMinutes: v.step, allowedDurations: v.durations, sortOrder: view.courts.reduce((m, c) => Math.max(m, c.sortOrder), 0) + 1,
     capacity: input.capacity ?? 4, basePrice: input.basePrice ?? null, surface: clean(input.surface), covered: input.covered ?? false, lighting: input.lighting ?? true,
     imageKey: input.sport === "PADEL" ? "padel" : input.sport === "FOOTBALL_5" ? "futbol5" : "futbol7", schedule: [], priceRules: [],
+    createdAt: iso(ctx.now),
   };
   putEntity(ov, "courts", court);
   return court;
@@ -411,15 +413,15 @@ export function setDeposit(ov: DemoOverlay, view: DemoDataset, _ctx: Ctx, type: 
 /** Desactivar (igual que el producto real): deja de ofrecer turnos nuevos; las reservas existentes y el historial se conservan. */
 export function archiveCourt(ov: DemoOverlay, view: DemoDataset, ctx: Ctx, id: string): DemoCourt {
   const cur = mustCourt(view, id);
-  const next = { ...cur, isActive: false, archivedAt: iso(ctx.now) };
+  const next = { ...cur, isActive: false, archivedAt: iso(ctx.now), activityLog: [...courtEvents(cur), { action: "court.deactivated" as const, at: iso(ctx.now) }] };
   putEntity(ov, "courts", next);
   return next;
 }
 
-export function restoreCourt(ov: DemoOverlay, view: DemoDataset, _ctx: Ctx, id: string): DemoCourt {
+export function restoreCourt(ov: DemoOverlay, view: DemoDataset, ctx: Ctx, id: string): DemoCourt {
   const cur = indexOf(view).courtsById.get(id);
   if (!cur) throw new DemoError("COURT_NOT_FOUND");
-  const next = { ...cur, isActive: true, archivedAt: null };
+  const next = { ...cur, isActive: true, archivedAt: null, activityLog: [...courtEvents(cur), { action: "court.activated" as const, at: iso(ctx.now) }] };
   putEntity(ov, "courts", next);
   return next;
 }

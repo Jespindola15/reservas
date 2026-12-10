@@ -1,5 +1,5 @@
-import { Proximamente } from "../../../_screens/Proximamente";
+import { Mensajes } from "../../../_screens/Config";
 
 export default function DemoMensajesPage() {
-  return <Proximamente title="Mensajes de WhatsApp" />;
+  return <Mensajes />;
 }
