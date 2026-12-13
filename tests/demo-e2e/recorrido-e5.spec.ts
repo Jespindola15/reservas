@@ -137,6 +137,7 @@ test("@mobile recorrido integral de 24 pasos con instrumentación de aislamiento
   await page.goto(`${P}/finanzas`);
   await page.getByRole("button", { name: /Reiniciar demo/ }).click();
   await page.getByRole("button", { name: "Sí, reiniciar" }).click();
+  await expect(page.getByRole("dialog", { name: "¿Reiniciar la demo?" })).toHaveCount(0); // el reinicio terminó (el diálogo se cierra al finalizar)
   await page.goto(`${P}/reservas?q=${code}`);
   await expect(page.getByText("Recorrido E5")).toHaveCount(0);
   await grab();

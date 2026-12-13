@@ -141,6 +141,7 @@ test("estado compartido: persiste tras recargar, se reinicia y es independiente 
   await page.goto("/demo/complejo");
   await page.getByRole("button", { name: /Reiniciar demo/ }).click();
   await page.getByRole("button", { name: "Sí, reiniciar" }).click();
+  await expect(page.getByRole("dialog", { name: "¿Reiniciar la demo?" })).toHaveCount(0); // el reinicio terminó (el diálogo se cierra al finalizar)
   await page.goto(`/demo/reserva/${code}`);
   await expect(page.getByRole("heading", { name: "No pudimos mostrar la reserva" })).toBeVisible();
 });

@@ -22,12 +22,23 @@ async function startable(page: Page, court: string) {
 async function manual(page: Page, o: { date: string; court: string; name: string; nth?: number }) {
   await page.goto(dayUrl(o.date));
   const ok = [...new Set(await startable(page, o.court))];
-  const time = ok[Math.min((o.nth ?? 0) * 6, ok.length - 1)]!;
-  await page.locator(`a[aria-label="Reservar ${o.court} a las ${time}"]:visible`).click();
-  await page.locator('input[name="name"]').fill(o.name);
-  await page.locator('input[name="phone"]').fill(`DEMO ${Math.floor(1000 + Math.random() * 9000)}`);
-  await page.getByRole("button", { name: "Registrar reserva" }).click();
-  await expect(page.getByText(/Reserva registrada \(código/).first()).toBeVisible();
+  // Las celdas libres del calendario son de 30 min, pero un turno solo es válido si cae en la grilla de la cancha
+  // (que depende del día: horario de apertura y reservas existentes). Se prueban candidatos hasta que la demo acepte uno;
+  // los inválidos deben ser rechazados con un aviso claro (eso también se verifica).
+  const first = Math.min((o.nth ?? 0) * 6, ok.length - 1);
+  let time = "";
+  for (const candidate of [...ok.slice(first), ...ok.slice(0, first)]) {
+    await page.goto(dayUrl(o.date));
+    await page.locator(`a[aria-label="Reservar ${o.court} a las ${candidate}"]:visible`).click();
+    await page.locator('input[name="name"]').fill(o.name);
+    await page.locator('input[name="phone"]').fill(`DEMO ${Math.floor(1000 + Math.random() * 9000)}`);
+    await page.getByRole("button", { name: "Registrar reserva" }).click();
+    const done = page.getByText(/Reserva registrada \(código/).first();
+    const rejected = page.getByRole("alert").filter({ hasText: /no corresponde a un turno válido/ });
+    await expect(done.or(rejected).first()).toBeVisible();
+    if (await done.isVisible()) { time = candidate; break; }
+  }
+  expect(time, `ningún horario libre de ${o.court} fue aceptado`).not.toBe("");
   await page.goto(`${P}/reservas?q=${encodeURIComponent(o.name)}`);
   const link = page.locator('a[href^="/demo/panel/reservas/"]:not([href$="fijos"])').first();
   await expect(link).toBeVisible();
@@ -139,6 +150,8 @@ test("reprogramar arrastrando el turno en el calendario diario", async ({ page }
 
 test("arrastrar sobre un turno ocupado no mueve nada", async ({ page }) => {
   const date = inDays(13);
+  // Pantalla alta: el calendario de los viernes/sábados llega hasta las 02:00 y el arrastre necesita ver origen y destino a la vez.
+  await page.setViewportSize({ width: 1280, height: 2400 });
   await manual(page, { date, court: "Pádel 1", name: "Origen Demo", nth: 0 });
   await manual(page, { date, court: "Pádel 1", name: "Destino Demo", nth: 1 });
   await page.goto(dayUrl(date));
@@ -163,8 +176,12 @@ test("turnos fijos: crear, ver ocurrencias, detectar conflictos y cancelar la se
   test.setTimeout(90_000);
   const startsOn = inDays(14);
   const endsOn = inDays(14 + 21);
-  const startTime = "08:00"; // primer turno de la grilla de Pádel 4 (turnos de 90 min desde la apertura)
+  // Primer turno de la grilla de Pádel 4 en esa fecha (turnos de 90 min desde la apertura; la apertura depende del día:
+  // 08:00 de lunes a sábado y 09:00 los domingos). En una fecha futura sin reservas la primera celda libre es la apertura.
   await page.goto(dayUrl(startsOn));
+  await expect(page.locator("[data-court-id]").first()).toBeVisible();
+  const startTime = (await page.locator('a[aria-label^="Reservar Pádel 4 a las"]:visible').first().getAttribute("aria-label"))!.split("a las ")[1]!;
+  expect(startTime).toMatch(/^\d{2}:\d{2}$/);
   await expect(page.locator(`a[aria-label="Reservar Pádel 4 a las ${startTime}"]:visible`)).toHaveCount(1);
   const fill = async (name: string) => {
     await page.goto(`${P}/reservas/fijos`);
@@ -262,7 +279,10 @@ test("precios: una tarifa nueva cambia el precio que ve el jugador y quitarla lo
   await expect(page.getByTestId("public-court").filter({ hasText: "Pádel 1" }).first()).toContainText("1.234");
   await page.goto(`${P}/canchas`);
   await page.getByRole("link", { name: /Pádel 1/ }).first().click();
-  await page.locator("section", { has: page.getByRole("heading", { name: "Tarifas" }) }).locator("tr", { hasText: "1.234" }).getByRole("button", { name: "Quitar" }).click();
+  const tarifasSection = page.locator("section", { has: page.getByRole("heading", { name: "Tarifas" }) });
+  await tarifasSection.locator("tr", { hasText: "1.234" }).getByRole("button", { name: "Quitar" }).click();
+  // esperar el efecto antes de navegar: salir de la página con la escritura en curso la cancelaría
+  await expect(tarifasSection.locator("tr", { hasText: "1.234" })).toHaveCount(0);
   await page.goto("/demo/complejo");
   await expect(page.getByTestId("public-court").filter({ hasText: "Pádel 1" }).first()).not.toContainText("1.234");
 });
@@ -376,6 +396,7 @@ test("estado: JSON bajo la clave de la demo; reinicio y navegadores independient
   await other.close();
   await page.getByRole("button", { name: /Reiniciar demo/ }).click();
   await page.getByRole("button", { name: "Sí, reiniciar" }).click();
+  await expect(page.getByRole("dialog", { name: "¿Reiniciar la demo?" })).toHaveCount(0); // el reinicio terminó (el diálogo se cierra al finalizar)
   await page.goto(`${P}/reservas?q=Persistente`);
   await expect(page.getByText("Persistente Demo")).toHaveCount(0);
 });
