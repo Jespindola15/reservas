@@ -33,5 +33,7 @@ describe("rendimiento y tamaño", () => {
     }));
     expect(Math.min(...runs)).toBeLessThan(3000);
     expect(snap.persistedBytes).toBeLessThan(2000);
-  });
+    // Timeout explícito: el test genera el dataset 5 veces (~1 s cada una) y en runners compartidos de CI rozaba el límite
+    // por defecto de 5 s. Los presupuestos reales (arriba) no cambian.
+  }, 30_000);
 });
