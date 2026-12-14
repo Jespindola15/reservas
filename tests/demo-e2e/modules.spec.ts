@@ -65,6 +65,8 @@ test("recorrido integral: reserva → transferencia → Finanzas → Estadístic
   await page.locator('a[href^="/demo/panel/reservas/"]:not([href$="fijos"])').first().click();
   await page.getByRole("button", { name: /Marcar como totalmente pagado/ }).first().click();
   await page.getByRole("button", { name: /^Registrar \$/ }).click();
+  // el cobro terminó cuando se cierra la confirmación; recién entonces se mira el resultado y se navega
+  await expect(page.getByRole("button", { name: /^Registrar \$/ })).toHaveCount(0);
   await expect(page.getByText(/Pagada|pagado en su totalidad|Saldo cobrado/i).first()).toBeVisible();
   await page.goto(`${P}/finanzas`);
   const collected2 = await money(page, "fin-collected");

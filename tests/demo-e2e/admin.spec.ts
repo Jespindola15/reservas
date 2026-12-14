@@ -107,7 +107,10 @@ test("reprogramar desde el detalle: mueve el turno, libera el anterior, valida s
   // a una hora libre: se mueve, el turno viejo queda libre y el nuevo ocupado
   await page.goto(dayUrl(date));
   const freeTimes = await startable(page, "Pádel 2");
-  const target = freeTimes[Math.min(freeTimes.length - 1, 14)]!;
+  // Destino alineado a la grilla de 90 min: a partir de un turno válido (a.time), los múltiplos de 90 min también lo son.
+  // (Una celda libre de 30 min cualquiera puede caer fuera de la grilla, según el día.)
+  const target = [3, 4, 5, 6, 7, 8].map((k) => addMin(a.time, 90 * k)).find((t) => freeTimes.includes(t))!;
+  expect(target, "sin un turno libre alineado a la grilla para reprogramar").toBeTruthy();
   await page.goto(a.href);
   const f2 = page.locator("section", { has: page.getByRole("heading", { name: "Reprogramar" }) });
   await f2.locator('input[name="time"]').fill(target);

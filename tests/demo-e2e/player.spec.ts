@@ -124,6 +124,8 @@ test("el panel cambia un precio y el jugador lo ve; una cancha desactivada desap
   await page.getByRole("link", { name: /Pádel 4/ }).first().click();
   await page.getByRole("button", { name: "Desactivar" }).first().click();
   await page.getByRole("button", { name: "Desactivar" }).last().click();
+  // esperar el efecto antes de navegar (salir con la escritura en curso la cancelaría): el botón pasa a «Activar»
+  await expect(page.getByRole("button", { name: "Activar", exact: true }).first()).toBeVisible();
   await page.goto("/demo/complejo");
   await expect(page.getByTestId("public-court").filter({ hasText: "Pádel 4" })).toHaveCount(0);
   await expect(page.getByRole("radiogroup", { name: "Cancha" }).getByRole("radio", { name: /Pádel 4/ })).toHaveCount(0);
