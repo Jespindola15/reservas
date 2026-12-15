@@ -608,7 +608,10 @@ model BookingReceipt {
   bookingId    String   @map("booking_id") @db.Uuid
   contentType  String   @map("content_type")
   sizeBytes    Int      @map("size_bytes")
-  data         Bytes
+  /// Bytes del archivo cuando se guardan en la base (por defecto). Null si están en el bucket PRIVADO de comprobantes.
+  data         Bytes?
+  /// Clave del objeto en el bucket privado de comprobantes (RECEIPT_S3_BUCKET). Exactamente uno de data / storageKey.
+  storageKey   String?  @map("storage_key")
   /// Nombre original del archivo (solo informativo, saneado).
   fileName     String?  @map("file_name")
   uploadedAt   DateTime @default(now()) @map("uploaded_at") @db.Timestamptz(3)

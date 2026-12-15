@@ -1,7 +1,9 @@
 import type { Tx } from "@/lib/db/tenant-context";
 import { withTenant, type TenantContext } from "@/lib/db/tenant-context";
 import { AppError } from "@/lib/errors";
-import { encodeWithinBudget } from "@/lib/storage/images";
+import { randomUUID } from "node:crypto";
+import { getEnv } from "@/lib/env";
+import { encodeWithinBudget, S3ObjectStore, type ObjectStore } from "@/lib/storage/images";
 import { sniffImageType } from "@/modules/courts/service";
 
 /**
@@ -11,8 +13,27 @@ import { sniffImageType } from "@/modules/courts/service";
  *    confirma la reserva (la verificación sigue siendo manual y la hace quien tiene `payments.verify`).
  *  - El tipo se decide por la FIRMA de los bytes, nunca por el nombre ni el MIME del navegador.
  *  - Las imágenes se re-codifican a WebP (se quitan EXIF/GPS) y se acotan; los PDF se guardan tal cual
- *    con un tope menor. Un comprobante por reserva; los bytes quedan en la base, aislados por complejo.
+ *    con un tope menor. Un comprobante por reserva, aislado por complejo.
+ *  - Dónde quedan los bytes: por defecto en PostgreSQL (tabla con RLS). Si se configura RECEIPT_S3_BUCKET
+ *    (bucket PRIVADO) van allí con clave `receipts/<complejo>/<uuid>` y la base guarda solo los metadatos;
+ *    el archivo SIEMPRE se entrega a través de la app, con permiso `payments.read`, nunca por URL pública.
+ *  - Retención: no se borra nada automáticamente. Reemplazar un comprobante deja el objeto anterior en el
+ *    bucket (documentación financiera); la baja de un complejo es una decisión del titular, no un efecto lateral.
  */
+
+let receiptStore: ObjectStore | null | undefined;
+/** Store privado de comprobantes, o null si se guardan en PostgreSQL. */
+export function getReceiptStore(): ObjectStore | null {
+  if (receiptStore !== undefined) return receiptStore;
+  const env = getEnv();
+  receiptStore = env.IMAGE_STORAGE === "object" && env.RECEIPT_S3_BUCKET ? new S3ObjectStore(env.S3_ENDPOINT, env.RECEIPT_S3_BUCKET, env.S3_ACCESS_KEY_ID, env.S3_SECRET_ACCESS_KEY, env.S3_REGION) : null;
+  return receiptStore;
+}
+/** Para pruebas. */
+export function setReceiptStoreForTests(s: ObjectStore | null | undefined) {
+  receiptStore = s;
+}
+
 
 /** Tope de lo que se acepta recibir (una foto de celular antes de optimizar). */
 export const RECEIPT_MAX_UPLOAD_BYTES = 4 * 1024 * 1024;
@@ -66,10 +87,25 @@ export async function receiptFromFormData(fd: FormData, field = "receipt"): Prom
 
 /** Guarda (o reemplaza) el comprobante de una reserva. Dentro de la transacción del llamador. */
 export async function saveReceiptInTx(tx: Tx, tenantId: string, bookingId: string, r: PreparedReceipt) {
+  const store = getReceiptStore();
+  let location: { data: Uint8Array<ArrayBuffer>; storageKey: null } | { data: null; storageKey: string };
+  if (store) {
+    const key = `receipts/${tenantId}/${randomUUID()}`;
+    try {
+      await store.put(key, new Uint8Array(r.data), r.contentType);
+    } catch {
+      // Nunca se cae a PostgreSQL en silencio: el jugador puede reintentar o informar sin comprobante.
+      throw new AppError("RECEIPT_INVALID");
+    }
+    location = { data: null, storageKey: key };
+  } else {
+    location = { data: new Uint8Array(r.data), storageKey: null };
+  }
+  const common = { contentType: r.contentType, sizeBytes: r.data.length, fileName: r.fileName, ...location };
   await tx.bookingReceipt.upsert({
     where: { tenantId_bookingId: { tenantId, bookingId } },
-    create: { tenantId, bookingId, contentType: r.contentType, sizeBytes: r.data.length, data: new Uint8Array(r.data), fileName: r.fileName },
-    update: { contentType: r.contentType, sizeBytes: r.data.length, data: new Uint8Array(r.data), fileName: r.fileName, uploadedAt: new Date() },
+    create: { tenantId, bookingId, ...common },
+    update: { ...common, uploadedAt: new Date() },
   });
 }
 
@@ -79,6 +115,13 @@ export async function receiptMeta(tx: Tx, tenantId: string, bookingId: string) {
 }
 
 /** Bytes del comprobante, para el endpoint privado del panel. */
-export async function readReceipt(ctx: TenantContext, bookingId: string) {
-  return withTenant(ctx, (tx) => tx.bookingReceipt.findFirst({ where: { tenantId: ctx.tenantId, bookingId }, select: { contentType: true, data: true, fileName: true, sizeBytes: true } }));
+export async function readReceipt(ctx: TenantContext, bookingId: string): Promise<{ contentType: string; data: Uint8Array; fileName: string | null; sizeBytes: number } | null> {
+  const row = await withTenant(ctx, (tx) => tx.bookingReceipt.findFirst({ where: { tenantId: ctx.tenantId, bookingId }, select: { contentType: true, data: true, storageKey: true, fileName: true, sizeBytes: true } }));
+  if (!row) return null;
+  if (row.data) return { contentType: row.contentType, data: row.data, fileName: row.fileName, sizeBytes: row.sizeBytes };
+  const store = getReceiptStore();
+  // La clave debe pertenecer al complejo que lee: defensa extra además del RLS de la fila.
+  if (!store || !row.storageKey || !row.storageKey.startsWith(`receipts/${ctx.tenantId}/`)) return null;
+  const obj = await store.get(row.storageKey);
+  return obj ? { contentType: row.contentType, data: obj.data, fileName: row.fileName, sizeBytes: row.sizeBytes } : null;
 }

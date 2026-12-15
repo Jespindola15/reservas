@@ -4,8 +4,9 @@ import { prisma } from "@/lib/db/prisma";
 import { getBookingDetail } from "@/modules/booking/admin-queries";
 import { attachReceiptByLink, bookingAccessToken, getPublicBooking, reportTransferByLink } from "@/modules/booking/public-access";
 import { createBooking } from "@/modules/booking/service";
-import { prepareReceipt, readReceipt, RECEIPT_MAX_PDF_BYTES } from "@/modules/payments/receipts";
+import { prepareReceipt, readReceipt, RECEIPT_MAX_PDF_BYTES, setReceiptStoreForTests } from "@/modules/payments/receipts";
 import { confirmTransfer, listTransferQueue, rejectTransfer, updatePaymentSettings } from "@/modules/payments/transfers";
+import type { ObjectStore } from "@/lib/storage/images";
 import { DAY, NOW, at, makeTenant, makeUser, onlineInput, owner, publicActor, resetDb, type Fixture } from "../support/fixtures";
 
 const opts = { now: NOW };
@@ -151,5 +152,46 @@ describe("enlace directo desde la reserva", () => {
     const ignored = await listTransferQueue(f.ctx, { reserva: "no-es-un-id" }, later);
     expect(ignored.reserva).toBeNull();
     expect(ignored.bookings.map((x) => x.id)).toEqual([a.booking.id]);
+  });
+});
+
+describe("comprobantes en el bucket privado (opcional)", () => {
+  function memStore() {
+    const m = new Map<string, { data: Uint8Array; contentType: string }>();
+    const store: ObjectStore = {
+      async put(k, d, c) { m.set(k, { data: d, contentType: c }); },
+      async get(k) { return m.get(k) ?? null; },
+      async delete(k) { m.delete(k); },
+    };
+    return { m, store };
+  }
+  afterAll(() => setReceiptStoreForTests(undefined));
+
+  it("guarda solo metadatos en PostgreSQL, sirve el archivo con permiso y no lo expone a otro complejo", async () => {
+    const { m, store } = memStore();
+    setReceiptStoreForTests(store);
+    const { booking, token } = await newBooking();
+    await reportTransferByLink(f.tenant.slug, booking.code, token, "OP-9", publicActor, later, await prepareReceipt(await png(), "c.png"));
+    const row = await owner.bookingReceipt.findFirstOrThrow({ where: { bookingId: booking.id } });
+    expect(row.data).toBeNull();
+    expect(row.storageKey).toMatch(new RegExp(`^receipts/${f.tenant.id}/[0-9a-f-]{36}$`));
+    expect(m.size).toBe(1);
+    const read = await readReceipt(f.ctx, booking.id);
+    expect(read!.data.length).toBe(row.sizeBytes);
+    // otro complejo no lo ve (RLS) aunque conozca el id
+    const other = await makeTenant("rcpt-otro");
+    expect(await readReceipt(other.ctx, booking.id)).toBeNull();
+    // reemplazar conserva el objeto anterior (no se borra documentación financiera)
+    await attachReceiptByLink(f.tenant.slug, booking.code, token, await prepareReceipt(pdf()), publicActor);
+    expect(m.size).toBe(2);
+    expect((await readReceipt(f.ctx, booking.id))!.contentType).toBe("application/pdf");
+  });
+
+  it("si el bucket falla no cae a PostgreSQL ni confirma nada", async () => {
+    setReceiptStoreForTests({ put: async () => { throw new Error("caído"); }, get: async () => null, delete: async () => {} });
+    const { booking, token } = await newBooking("21:00", 2);
+    await expect(reportTransferByLink(f.tenant.slug, booking.code, token, "OP-10", publicActor, later, await prepareReceipt(pdf()))).rejects.toMatchObject({ code: "RECEIPT_INVALID" });
+    expect(await owner.bookingReceipt.count({ where: { bookingId: booking.id } })).toBe(0);
+    expect((await owner.booking.findUniqueOrThrow({ where: { id: booking.id } })).paymentStatus).toBe("AWAITING_TRANSFER");
   });
 });
