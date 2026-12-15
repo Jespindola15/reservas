@@ -1,6 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 import { inDays, nextSunday, nowMs } from "./clock";
-import { apiCalls, foreign, fresh, KEY, P, track } from "./helpers";
+import { apiCalls, foreign, fresh, KEY, P, track, settleBalance } from "./helpers";
 
 test.beforeEach(async ({ page }) => { await fresh(page); });
 
@@ -112,7 +112,7 @@ test("reprogramar desde el detalle: mueve el turno, libera el anterior, valida s
   expect(a.time).not.toBe(b.time);
   // a una hora ocupada por la otra reserva: error y nada cambia
   await page.goto(a.href);
-  const form = page.locator("section", { has: page.getByRole("heading", { name: "Reprogramar" }) });
+  const form = page.locator("details", { has: page.getByRole("heading", { name: "Reprogramar" }) });
   await form.locator('input[name="time"]').fill(b.time);
   await form.getByRole("button", { name: "Mover reserva" }).click();
   await page.getByRole("button", { name: "Mover reserva" }).last().click();
@@ -127,7 +127,7 @@ test("reprogramar desde el detalle: mueve el turno, libera el anterior, valida s
   const target = [3, 4, 5, 6, 7, 8].map((k) => addMin(a.time, 90 * k)).find((t) => freeTimes.includes(t))!;
   expect(target, "sin un turno libre alineado a la grilla para reprogramar").toBeTruthy();
   await page.goto(a.href);
-  const f2 = page.locator("section", { has: page.getByRole("heading", { name: "Reprogramar" }) });
+  const f2 = page.locator("details", { has: page.getByRole("heading", { name: "Reprogramar" }) });
   await f2.locator('input[name="time"]').fill(target);
   await f2.getByRole("button", { name: "Mover reserva" }).click();
   await page.getByRole("button", { name: "Mover reserva" }).last().click();
@@ -361,8 +361,7 @@ test("seña: registrar y ver el saldo en el detalle, en el cliente y persistir",
 test("cobrar el saldo deja la reserva totalmente pagada", async ({ page }) => {
   const a = await manual(page, { date: inDays(16), court: "Pádel 2", name: "Saldo Demo Cliente" });
   await page.goto(a.href);
-  await page.getByRole("button", { name: /Marcar como totalmente pagado/ }).first().click();
-  await page.getByRole("button", { name: /^Registrar \$/ }).click();
+  await settleBalance(page);
   await expect(page.getByText(/totalmente pagada|Saldo registrado/i).first()).toBeVisible();
   await page.reload();
   await expect(page.getByRole("button", { name: /Marcar como totalmente pagado/ })).toHaveCount(0);

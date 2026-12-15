@@ -1,7 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
 import { readFileSync, mkdirSync } from "node:fs";
 import path from "node:path";
-import { apiCalls, bookOnline, foreign, fresh, P, reportTransfer, track } from "./helpers";
+import { apiCalls, bookOnline, foreign, fresh, P, reportTransfer, track, settleBalance } from "./helpers";
 
 test.beforeEach(async ({ page }) => { await fresh(page); });
 
@@ -63,8 +63,7 @@ test("recorrido integral: reserva → transferencia → Finanzas → Estadístic
   // 9–10 se registra el saldo desde el detalle: solo suma el saldo, sin doble conteo
   await page.goto(`${P}/reservas?q=${code}`);
   await page.locator('a[href^="/demo/panel/reservas/"]:not([href$="fijos"])').first().click();
-  await page.getByRole("button", { name: /Marcar como totalmente pagado/ }).first().click();
-  await page.getByRole("button", { name: /^Registrar \$/ }).click();
+  await settleBalance(page);
   // el cobro terminó cuando se cierra la confirmación; recién entonces se mira el resultado y se navega
   await expect(page.getByRole("button", { name: /^Registrar \$/ })).toHaveCount(0);
   await expect(page.getByText(/Pagada|pagado en su totalidad|Saldo cobrado/i).first()).toBeVisible();

@@ -50,3 +50,16 @@ export async function reportTransfer(page: Page, reference = "OP-12345") {
   await page.getByRole("button", { name: "Sí, ya transferí" }).click();
   await expect(page.getByRole("heading", { name: /esperando que el complejo verifique/ })).toBeVisible();
 }
+
+/**
+ * "Marcar como totalmente pagado" → "Registrar $…". Si el clic cae antes de que la página termine de
+ * hidratar, no abre la confirmación: se reintenta el clic hasta que aparece (sin debilitar ninguna aserción posterior).
+ */
+export async function settleBalance(page: Page) {
+  const registrar = page.getByRole("button", { name: /^Registrar \$/ });
+  await expect(async () => {
+    if (!(await registrar.isVisible())) await page.getByRole("button", { name: /Marcar como totalmente pagado/ }).first().click({ timeout: 3000 });
+    await expect(registrar).toBeVisible({ timeout: 3000 });
+  }).toPass({ timeout: 20_000 });
+  await registrar.click();
+}

@@ -1,7 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
 import { mkdirSync, writeFileSync } from "node:fs";
 import path from "node:path";
-import { bookOnline, fresh, P, reportTransfer } from "./helpers";
+import { bookOnline, fresh, P, reportTransfer, settleBalance } from "./helpers";
 
 /**
  * ENTREGA 5 §7 y §16: recorrido comercial integral de 24 pasos, en escritorio y en celular (mismo test, mismas aserciones; ningún paso se omite en silencio),
@@ -82,8 +82,7 @@ test("@mobile recorrido integral de 24 pasos con instrumentación de aislamiento
   // 12 registrar el saldo
   await page.goto(`${P}/reservas?q=${code}`);
   await page.locator('a[href^="/demo/panel/reservas/"]:not([href$="fijos"])').first().click();
-  await page.getByRole("button", { name: /Marcar como totalmente pagado/ }).first().click();
-  await page.getByRole("button", { name: /^Registrar \$/ }).click();
+  await settleBalance(page);
   await expect(page.getByText(/Pagada|pagado en su totalidad|Saldo cobrado/i).first()).toBeVisible();
   // 13 Estadísticas
   await page.goto(`${P}/estadisticas?period=month`);

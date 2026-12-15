@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { apiCalls, fresh, foreign, KEY, P, track } from "./helpers";
+import { apiCalls, fresh, foreign, KEY, P, track, settleBalance } from "./helpers";
 
 const GKEY = "turnup-demo:guide:v1";
 const card = (page: Page) => page.getByTestId("guide-card");
@@ -69,8 +69,7 @@ test("recorrido completo: avanza solo cuando el resultado ocurre de verdad y ter
   await stepIs(page, "sal-1");
   await expect(page).toHaveURL(/\/reservas\//);
   await next(page); await stepIs(page, "sal-2");
-  await page.getByRole("button", { name: /Marcar como totalmente pagado/ }).first().click();
-  await page.getByRole("button", { name: /^Registrar \$/ }).click();
+  await settleBalance(page);
   await stepIs(page, "fin-1");
 
   for (const id of ["fin-2", "fin-3", "est-1", "est-2", "cli-1", "cfg-1", "exp-1"]) { await next(page); await stepIs(page, id); }

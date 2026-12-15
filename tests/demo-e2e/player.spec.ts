@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { apiCalls, bookOnline, foreign, fresh, P, reportTransfer, track } from "./helpers";
+import { apiCalls, bookOnline, foreign, fresh, P, reportTransfer, track, settleBalance } from "./helpers";
 
 test.beforeEach(async ({ page }) => { await fresh(page); });
 
@@ -75,8 +75,7 @@ test("recorrido completo jugador → administrador → jugador sin reiniciar", a
   // confirmada por las reglas reales: el saldo se cobra desde el detalle
   await page.goto(href!);
   await expect(page.getByText("Confirmada").first()).toBeVisible();
-  await page.getByRole("button", { name: /Marcar como totalmente pagado/ }).first().click();
-  await page.getByRole("button", { name: /^Registrar \$/ }).click();
+  await settleBalance(page);
   await expect(page.getByText(/Pagada|pagado en su totalidad|Saldo cobrado/i).first()).toBeVisible();
   // — vuelve al jugador: el seguimiento refleja todo
   await page.getByRole("link", { name: /Ver como jugador/ }).click();
