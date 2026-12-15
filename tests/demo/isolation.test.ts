@@ -9,7 +9,7 @@ const SRC = path.join(ROOT, "src");
 
 /** Módulos de src que la demo puede usar (deben ser puros). Se mantiene sincronizada con eslint.config.mjs. */
 const ALLOWED_MODULES = [
-  "booking/states", "booking/pricing", "booking/time", "booking/schemas",
+  "booking/states", "booking/pricing", "booking/time", "booking/schemas", "booking/transfer-review",
   "exports/common", "exports/csv-table", "exports/safe", "exports/types", "exports/xlsx",
   "messaging/templates", "messaging/booking-messages", "messaging/availability-message", "messaging/event-labels",
   "notifications/labels", "notifications/templates",

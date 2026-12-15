@@ -41,3 +41,4 @@
 .verify div { display: flex; flex-direction: column; min-width: 0; }
 .verify dt { color: var(--text-faint); font-size: var(--fs-xs); }
 .verify dd { margin: 0; font-weight: 600; overflow-wrap: anywhere; }
+.decision { display: flex; flex-wrap: wrap; gap: 0.5rem; align-items: flex-start; }

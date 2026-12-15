@@ -1,4 +1,5 @@
 import { resolvePrice } from "@/modules/booking/pricing";
+import { sampleReceipt } from "../domain/receipt";
 import { amountDueFor } from "../domain/rules";
 import { generateSlots, localMidnight, todayIn } from "@/modules/booking/time";
 import {
@@ -198,18 +199,23 @@ export function generateDataset(opts: GenerateOptions = {}): DemoDataset {
       if (amount > 0) b.pay.push({ kind, method, amount, note, paidAt: iso(at), recordedBy: method === "TRANSFER" ? null : "st-recepcion-1" });
     };
     const bank = ["Banco Ficticio", "Banco Demo", "Billetera Demo"];
+    // Algunas transferencias traen un comprobante de ejemplo (ficticio). Se decide por el último dígito de la
+    // referencia: no consume números del generador, así el resto de los datos de la demo no cambia.
+    const withSampleReceipt = (at: string) => {
+      if (b.transferReference && Number(b.transferReference.slice(-1)) % 2 === 0) b.receipt = sampleReceipt(at);
+    };
     const confirmAt = plusMinutes(createdAt, r.int(5, 240));
 
     if (status === "PENDING") {
       const reported = r.chance(0.45);
       b.paymentStatus = reported ? "TRANSFER_REPORTED" : "AWAITING_TRANSFER";
       b.amountDue = due; b.expiresAt = pendingExpiry;
-      if (reported) { b.transferReportedAt = iso(plusMinutes(baseNow, -r.int(10, 90))); b.transferReference = `DEMO-${r.int(100000, 999999)}`; b.transferPayerName = customer.name; }
+      if (reported) { b.transferReportedAt = iso(plusMinutes(baseNow, -r.int(10, 90))); b.transferReference = `DEMO-${r.int(100000, 999999)}`; b.transferPayerName = customer.name; withSampleReceipt(b.transferReportedAt); }
       b.createdAt = iso(plusMinutes(baseNow, -r.int(20, 200))); b.updatedAt = b.createdAt;
       return b;
     }
     if (status === "REJECTED") {
-      b.paymentStatus = "TRANSFER_REPORTED"; b.amountDue = due; b.transferReportedAt = iso(plusMinutes(createdAt, 20)); b.transferReference = `DEMO-${r.int(100000, 999999)}`; b.transferPayerName = customer.name;
+      b.paymentStatus = "TRANSFER_REPORTED"; b.amountDue = due; b.transferReportedAt = iso(plusMinutes(createdAt, 20)); b.transferReference = `DEMO-${r.int(100000, 999999)}`; b.transferPayerName = customer.name; withSampleReceipt(b.transferReportedAt);
       b.cancelledAt = iso(plusMinutes(createdAt, r.int(40, 300))); b.cancelReason = r.pick(REJECT_REASONS); b.updatedAt = b.cancelledAt;
       return b;
     }
@@ -220,7 +226,7 @@ export function generateDataset(opts: GenerateOptions = {}): DemoDataset {
 
     // Confirmadas / realizadas / canceladas / no-show: seña y pagos.
     b.confirmedAt = iso(confirmAt);
-    if (online) { b.paymentStatus = "VERIFIED"; b.amountDue = due; b.paymentVerifiedAt = iso(confirmAt); b.paymentReceivedAmount = due; b.transferReference = `DEMO-${r.int(100000, 999999)}`; b.transferReportedAt = iso(plusMinutes(confirmAt, -10)); addPay("DEPOSIT", "TRANSFER", due!, confirmAt, `Seña por transferencia (${r.pick(bank)})`); }
+    if (online) { b.paymentStatus = "VERIFIED"; b.amountDue = due; b.paymentVerifiedAt = iso(confirmAt); b.paymentReceivedAmount = due; b.transferReference = `DEMO-${r.int(100000, 999999)}`; b.transferReportedAt = iso(plusMinutes(confirmAt, -10)); withSampleReceipt(b.transferReportedAt); addPay("DEPOSIT", "TRANSFER", due!, confirmAt, `Seña por transferencia (${r.pick(bank)})`); }
     else if (price !== null && r.chance(0.3)) addPay("DEPOSIT", r.pick(["CASH", "TRANSFER"] as const), Math.round((price * 0.3) / 100) * 100, confirmAt);
 
     if (status === "CANCELLED") {

@@ -1,6 +1,5 @@
 "use client";
 
-import { confirmTransfer, rejectTransfer } from "@/demo/domain/public";
 import { createIncidentManual, INCIDENT_LABEL, RESOLUTION_LABEL, resolveIncident } from "@/demo/domain/incidents";
 import { transferState, TRANSFER_STATES } from "@/demo/exports/datasets";
 import { INCIDENT_KINDS, INCIDENT_RESOLUTIONS, type DemoIncidentKind, type DemoIncidentResolution } from "@/demo/types";
@@ -9,12 +8,14 @@ import { formatMoney } from "@/modules/booking/pricing";
 import type { DemoBooking } from "@/demo/types";
 import { useDemo } from "../_state/DemoProvider";
 import { useQuery } from "../_state/useQuery";
+import { TransferDecision } from "../_ui/TransferDecision";
 import { ActionForm, BASE, Link, STATUS_LABEL, ui, useFmt } from "../_ui/kit";
 import styles from "../_ui/transfers.module.css";
 
 const TABS = [{ key: "informadas", label: "Informadas" }, { key: "pendientes", label: "Esperando transferencia" }, { key: "incidencias", label: "Incidencias" }, { key: "todas", label: "Historial" }] as const;
 const STATE_LABEL: Record<string, string> = { todas: "Todos los estados", informadas: "Informadas por verificar", esperando: "Esperando transferencia", verificadas: "Verificadas", rechazadas: "Rechazadas", vencidas: "Vencidas", canceladas: "Canceladas" };
 const pesos = (cents: number | null) => (cents === null ? "" : String(Math.round(cents / 100)));
+const UUIDISH = /^[A-Za-z0-9_-]{4,64}$/;
 
 function remaining(until: string | null, now: Date) {
   if (!until) return null;
@@ -26,10 +27,10 @@ function remaining(until: string | null, now: Date) {
 
 /** Cola local de transferencias por verificar (mismas reglas que `confirmTransfer`/`rejectTransfer` del producto real). */
 export function Transferencias() {
-  const { view, now, run } = useDemo();
+  const { view, now } = useDemo();
   const [q, setQ] = useQuery();
   const { dt, tm } = useFmt(view.tenant.timezone, view.tenant.currency);
-  const estado = (TABS.find((t) => t.key === q.get("estado"))?.key ?? "informadas") as (typeof TABS)[number]["key"];
+  const estado = (q.get("reserva") ? "todas" : TABS.find((t) => t.key === q.get("estado"))?.key ?? "informadas") as (typeof TABS)[number]["key"];
   const text = (q.get("q") ?? "").trim().toLowerCase();
   const courtOf = (id: string) => view.courts.find((c) => c.id === id)?.name ?? "";
   const live = (b: DemoBooking) => b.status === "PENDING" && !(b.expiresAt && Date.parse(b.expiresAt) <= now.getTime());
@@ -40,11 +41,14 @@ export function Transferencias() {
     pendientes: all.filter((b) => live(b) && b.paymentStatus === "AWAITING_TRANSFER").length,
     incidencias: openIncidents.length,
   };
+  // Enlace directo desde una reserva (?reserva=<id>): muestra SOLO esa transferencia, en cualquier estado.
+  const reservaId = UUIDISH.test(q.get("reserva") ?? "") ? q.get("reserva")! : null;
   const stFilter = TRANSFER_STATES.includes(q.get("st") as never) ? q.get("st")! : "todas";
   const from = q.get("desde") ?? "", to = q.get("hasta") ?? "";
   const dayOf = (b: DemoBooking) => (b.transferReportedAt ?? b.createdAt).slice(0, 10);
   const rows = all
-    .filter((b) => (estado === "todas" ? (stFilter === "todas" || transferState(b, now) === stFilter) && (!from || dayOf(b) >= from) && (!to || dayOf(b) <= to) : live(b) && b.paymentStatus === (estado === "pendientes" ? "AWAITING_TRANSFER" : "TRANSFER_REPORTED")))
+    .filter((b) => !reservaId || b.id === reservaId)
+    .filter((b) => (reservaId ? true : estado === "todas" ? (stFilter === "todas" || transferState(b, now) === stFilter) && (!from || dayOf(b) >= from) && (!to || dayOf(b) <= to) : live(b) && b.paymentStatus === (estado === "pendientes" ? "AWAITING_TRANSFER" : "TRANSFER_REPORTED")))
     .filter((b) => !text || [b.customerName, b.transferPayerName ?? "", b.code, b.transferReference ?? "", pesos(b.amountDue)].some((s) => s.toLowerCase().includes(text)))
     .sort((a, b) => (a.transferReportedAt ?? a.createdAt).localeCompare(b.transferReportedAt ?? b.createdAt));
 
@@ -59,6 +63,11 @@ export function Transferencias() {
         <ExportDialog view={view} now={now} kind="transferencias" />
       </header>
       <p className={`${ui.alert} ${ui.alertInfo}`} role="note">Demostración: las transferencias son simuladas, no hay ninguna cuenta bancaria real.</p>
+      {reservaId ? (
+        <p className={`${ui.alert} ${ui.alertInfo}`} role="status">
+          Mostrando la transferencia de una reserva. <Link href={`${BASE}/transferencias`}>Ver todas las transferencias</Link>
+        </p>
+      ) : null}
       <nav className={styles.tabs} aria-label="Estado" data-tour="transfer-tabs">
         {TABS.map((t) => {
           const count = t.key === "todas" ? null : counts[t.key];
@@ -94,7 +103,7 @@ export function Transferencias() {
             const pending = live(b);
             const expired = b.status === "EXPIRED" || (b.status === "PENDING" && !live(b));
             return (
-              <li key={b.id} className={`${ui.card} ${styles.item}`} data-code={b.code}>
+              <li key={b.id} id={`reserva-${b.id}`} className={`${ui.card} ${styles.item}`} data-code={b.code}>
                 <div className={styles.summary}>
                   <div className={styles.summaryMain}>
                     <strong>{b.customerName}</strong>
@@ -112,10 +121,11 @@ export function Transferencias() {
                     <div><dt>Titular</dt><dd>{b.transferPayerName ?? `${b.customerName} (el jugador)`}</dd></div>
                     <div><dt>N.º de operación</dt><dd>{b.transferReference ?? <span className={ui.faint}>No informado</span>}</dd></div>
                     <div><dt>Informada</dt><dd>{b.transferReportedAt ? dt(b.transferReportedAt) : "—"}</dd></div>
+                    <div><dt>Comprobante</dt><dd>{b.receipt ? <Link href={`${BASE}/reservas/${b.id}#transferencia`}>Ver comprobante</Link> : <span className={ui.faint}>No adjuntado</span>}</dd></div>
                   </dl>
                 ) : null}
                 {pending && left ? <p className={left === "vencido" ? `${ui.faint} ${ui.textDanger}` : ui.faint} style={{ margin: 0 }}>{b.paymentStatus === "TRANSFER_REPORTED" ? "Tiempo para revisar" : "Tiempo para transferir"}: {left}</p> : null}
-                <details className={styles.more}>
+                <details className={styles.more} open={Boolean(reservaId)}>
                   <summary>Más datos · {b.code}</summary>
                   <dl className={styles.dl}>
                     <dt>Código</dt><dd className={styles.code}>{b.code}</dd>
@@ -128,61 +138,12 @@ export function Transferencias() {
                     {b.paymentVerifiedAt ? <><dt>Verificado</dt><dd>{dt(b.paymentVerifiedAt)}</dd></> : null}
                     {b.paymentReference ? <><dt>N.º verificado</dt><dd>{b.paymentReference}</dd></> : null}
                   </dl>
-                  {b.paymentStatus === "TRANSFER_REPORTED" || b.paymentStatus === "VERIFIED" ? (
-                    <figure className={styles.receipt} data-testid="receipt" aria-label="Comprobante ilustrativo" style={{ margin: "0.6rem 0", padding: "0.8rem", border: "1px dashed var(--border)", borderRadius: 8 }}>
-                      <figcaption><strong>Comprobante ilustrativo (ficticio)</strong></figcaption>
-                      <p className={ui.faint} style={{ margin: 0 }}>Transferencia de {b.transferPayerName ?? b.customerName} por {formatMoney(b.amountDue, b.currency)}{b.transferReference ? ` · operación ${b.transferReference}` : ""}. No es un archivo subido por el jugador: la demostración no guarda comprobantes reales.</p>
-                    </figure>
-                  ) : null}
                   {view.incidents.filter((i) => i.bookingId === b.id).map((i) => <p key={i.id} className={ui.faint} style={{ margin: 0 }}>Incidencia: {INCIDENT_LABEL[i.kind]} · {i.status === "OPEN" ? "abierta" : "resuelta"}</p>)}
                   <IncidentForm bookingId={b.id} />
                 </details>
                 <div className={styles.actions}>
-                  {pending ? (
-                    <>
-                      <details className={styles.action}>
-                        <summary className={`${ui.button} ${ui.buttonSmall}`}>Confirmar pago</summary>
-                        <ActionForm
-                          submitLabel="Confirmar: el dinero llegó" className={ui.stack}
-                          confirm={{ title: `¿Confirmar ${b.code}?`, body: "Confirmá solo si verificaste el dinero en tu cuenta. La reserva quedará confirmada y se avisará al jugador (simulado).", confirmLabel: "Sí, verifiqué el pago" }}
-                          onSubmit={async (fd) => {
-                            const raw = String(fd.get("receivedAmount") ?? "").trim();
-                            if (!/^\d{1,9}([.,]\d{1,2})?$/.test(raw)) return { ok: false, message: "Importe inválido" };
-                            const diff = String(fd.get("difference") ?? "") as "" | "ACCEPT_PARTIAL" | "ACCEPT_OVERPAID";
-                            const r = await run((ov, v, ctx) => confirmTransfer(ov, v, ctx, b.id, { receivedAmount: Math.round(Number(raw.replace(",", ".")) * 100), difference: diff, note: String(fd.get("note") ?? ""), reference: String(fd.get("reference") ?? ""), expectedVersion: b.version }), `Pago verificado. La reserva ${b.code} quedó confirmada.`);
-                            return r.ok ? null : { ok: false, message: r.error };
-                          }}
-                        >
-                          <label className={ui.field}><span className={ui.label}>Importe recibido (pesos)</span><input className={ui.input} name="receivedAmount" inputMode="decimal" required defaultValue={pesos(b.amountDue)} pattern="\d{1,9}([.,]\d{1,2})?" /></label>
-                          <label className={ui.field}><span className={ui.label}>N.º de operación verificado (opcional)</span><input className={ui.input} name="reference" maxLength={60} defaultValue={b.transferReference ?? ""} autoComplete="off" /><span className={ui.hint}>Un mismo número no puede confirmar dos reservas.</span></label>
-                          <label className={ui.field}><span className={ui.label}>Si el importe no coincide</span>
-                            <select className={ui.select} name="difference" defaultValue="">
-                              <option value="">El importe coincide</option>
-                              <option value="ACCEPT_PARTIAL">Recibí menos: confirmar igual y registrar la diferencia</option>
-                              <option value="ACCEPT_OVERPAID">Recibí más: confirmar y devolver la diferencia</option>
-                            </select>
-                          </label>
-                          <label className={ui.field}><span className={ui.label}>Nota (opcional)</span><input className={ui.input} name="note" maxLength={300} /></label>
-                        </ActionForm>
-                      </details>
-                      <details className={styles.action}>
-                        <summary className={`${ui.button} ${ui.buttonSmall} ${ui.buttonDanger}`}>Rechazar</summary>
-                        <ActionForm
-                          submitLabel="Rechazar reserva" variant="danger" className={ui.stack}
-                          confirm={{ title: `¿Rechazar ${b.code}?`, body: "El horario quedará libre y se avisará al jugador con el motivo (simulado).", confirmLabel: "Sí, rechazar" }}
-                          onSubmit={async (fd) => {
-                            const r = await run((ov, v, ctx) => rejectTransfer(ov, v, ctx, b.id, String(fd.get("reason") ?? ""), b.version, fd.get("moneyReceived") === "on" ? { received: true, amount: Math.round(Number(String(fd.get("moneyAmount") ?? "0").replace(",", ".")) * 100) || undefined } : undefined), `Reserva ${b.code} rechazada. El horario quedó libre.`);
-                            return r.ok ? null : { ok: false, message: r.error };
-                          }}
-                        >
-                          <label className={ui.field}><span className={ui.label}>Motivo (lo ve el jugador)</span><input className={ui.input} name="reason" required minLength={3} maxLength={300} placeholder="No recibimos la transferencia" /></label>
-                          <label className={ui.field} style={{ flexDirection: "row", gap: "0.5rem", alignItems: "center" }}><input type="checkbox" name="moneyReceived" /><span>Ya recibí dinero de esta reserva (se abre una incidencia para devolverlo)</span></label>
-                          <label className={ui.field}><span className={ui.label}>Importe recibido (pesos, opcional)</span><input className={ui.input} name="moneyAmount" inputMode="decimal" /></label>
-                        </ActionForm>
-                      </details>
-                    </>
-                  ) : null}
-                  <Link className={`${ui.button} ${ui.buttonSmall} ${ui.buttonGhost}`} href={`${BASE}/reservas/${b.id}`}>Ver reserva</Link>
+                  {pending ? <TransferDecision b={b} quick={false} /> : null}
+                  <Link className={`${ui.button} ${ui.buttonSmall} ${ui.buttonSecondary}`} href={`${BASE}/reservas/${b.id}#transferencia`}>Abrir reserva</Link>
                 </div>
               </li>
             );

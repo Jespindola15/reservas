@@ -157,8 +157,9 @@ describe("avance por resultado real (no por clics)", () => {
     expect(alt.label).toMatch(/otra transferencia/i);
     const patch = alt.refs!(c);
     expect(patch === null || typeof patch.playerCode === "string").toBe(true);
-    expect(step("tr-1").target).toBeTypeOf("function");
-    expect((step("tr-1").target as (c: GuideCtx) => string | null)(c)).toBe('li[data-code="NOEXISTE"]');
+    // Ahora la verificación vive en el detalle de la reserva (sección fija), no en la cola.
+    expect(step("tr-1").target).toBe('[data-tour="booking-transfer"]');
+    expect(step("tr-1").route!(c)).toBeNull();
   });
   it("la exportación avanza solo cuando se descarga un archivo", () => {
     const { s, clock } = mkStore("2026-12-09T15:00:00Z");

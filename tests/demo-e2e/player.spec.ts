@@ -39,11 +39,11 @@ test("reserva online completa: deporte, cancha, día, horario, datos, transferen
   await expect(page.getByText(code).first()).toBeVisible();
   await expect(page.getByText(/Tu turno todavía no está confirmado/)).toBeVisible();
   await reportTransfer(page);
-  await expect(page.getByTestId("simulated-receipt")).toContainText("Comprobante simulado");
-  await expect(page.getByTestId("simulated-receipt")).toContainText("OP12345");
-  // el archivo de ejemplo nunca se envía: solo se muestra su nombre
-  await page.locator('input[type="file"]').setInputFiles({ name: "comprobante-demo.png", mimeType: "image/png", buffer: Buffer.from("x") });
-  await expect(page.getByText(/comprobante-demo\.png/)).toBeVisible();
+  // el comprobante es opcional y se adjunta después de informar; en la demo es un ejemplo ficticio local
+  await page.getByLabel(/Usar un comprobante de ejemplo/).check();
+  await page.getByRole("button", { name: "Adjuntar comprobante" }).click();
+  await expect(page.getByText(/Ya adjuntaste un comprobante/)).toBeVisible();
+  await expect(page.getByTestId("receipt-sample")).toBeVisible();
   expect(apiCalls(reqs)).toEqual([]);
   expect(reqs.filter((r) => r.startsWith("POST"))).toEqual([]);
   expect(foreign(reqs)).toEqual([]);
@@ -87,6 +87,31 @@ test("recorrido completo jugador → administrador → jugador sin reiniciar", a
   await expect(page.getByText(/pagado en su totalidad/)).toBeVisible();
   await page.reload();
   await expect(page.getByTestId("tracking-status")).toHaveText("Confirmada");
+  expect(apiCalls(reqs)).toEqual([]);
+  expect(foreign(reqs)).toEqual([]);
+});
+
+test("transferencia con comprobante: el administrador verifica y confirma desde el detalle de la reserva", async ({ page }) => {
+  const reqs = track(page);
+  const { code } = await bookOnline(page, { name: "Comprobante Detalle", dayIndex: 4 });
+  await page.getByLabel(/Usar un comprobante de ejemplo/).check();
+  await reportTransfer(page, "OPER-DET-1");
+  await page.getByRole("link", { name: /Ver como administrador/ }).click();
+  await page.goto(`${P}/reservas?q=${code}`);
+  await page.getByRole("link", { name: /Comprobante Detalle/ }).first().click();
+  const section = page.getByTestId("transfer-review");
+  await expect(section).toContainText("OPER-DET-1");
+  await expect(section.getByTestId("receipt-sample")).toBeVisible();
+  await expect(page.getByText("Confirmada", { exact: true })).toHaveCount(0);
+  // una sola acción: verifica el pago y confirma la reserva
+  await section.getByRole("button", { name: /^Confirmar pago de \$.* y reserva$/ }).click();
+  await page.getByRole("button", { name: "Sí, verifiqué el pago" }).click();
+  await expect(page.getByText(/Pago verificado y reserva .* confirmada/).first()).toBeVisible();
+  await expect(section).toContainText(/verificad/i);
+  await page.reload();
+  await expect(page.getByTestId("transfer-review")).toContainText(/verificad/i);
+  // el enlace directo desde Transferencias también existe
+  await page.goto(`${P}/transferencias?reserva=${page.url().split("/").pop()}`);
   expect(apiCalls(reqs)).toEqual([]);
   expect(foreign(reqs)).toEqual([]);
 });

@@ -9,6 +9,8 @@ import { bookingFinancial, bookingOperational, paidTotals } from "@/demo/domain/
 import { cancelSeries, changeBookingStatus, recordPayment, rescheduleBooking, settleBalance, updateBookingNotes, voidPayment } from "@/demo/domain/mutations";
 import { indexOf } from "@/demo/domain/view-index";
 import { useDemo } from "../_state/DemoProvider";
+import { hasTransferFlow, transferReviewKey } from "@/modules/booking/transfer-review";
+import { TransferReviewCard } from "../_ui/TransferReviewCard";
 import { WhatsAppButton } from "../_ui/WhatsApp";
 import styles from "../_ui/detail.module.css";
 import { ActionForm, BASE, Link, METHODS, SettleButton, ui, useFmt, type Result } from "../_ui/kit";
@@ -45,6 +47,9 @@ export function ReservaDetalle({ id }: { id: string }) {
   const series = b.seriesId ? view.series.find((s) => s.id === b.seriesId) : undefined;
   const count = (ix.bookingsByCustomer.get(b.customerId) ?? []).length;
   const due = b.priceAmount === null ? null : Math.max(0, b.priceAmount - totals.net);
+  // Reservas con transferencia pendiente: se verifican desde la sección «Pago por transferencia» (no con «Confirmar» genérico).
+  const tKey = transferReviewKey({ status: b.status, paymentStatus: b.paymentStatus, expiresAt: b.expiresAt ? new Date(b.expiresAt) : null }, now);
+  const transferOpen = hasTransferFlow(b) && (tKey === "AWAITING" || tKey === "REPORTED");
 
   const doStatus = (to: Parameters<typeof changeBookingStatus>[4], msg: string, reason?: string) => async (): Promise<Result> => {
     const r = await run((ov, v, c) => changeBookingStatus(ov, v, c, b.id, to, { reason, expectedVersion: b.version }), msg);
@@ -75,6 +80,7 @@ export function ReservaDetalle({ id }: { id: string }) {
 
       <div className={styles.columns}>
         <div className={ui.stack}>
+          <TransferReviewCard b={b} balanceDue={due} onDone={setNotice} />
           <section className={ui.card} aria-labelledby="turno" data-tour="booking-money">
             <div className={ui.cardHeader}><h2 id="turno">Turno</h2></div>
             <dl className={styles.dl}>
@@ -94,7 +100,7 @@ export function ReservaDetalle({ id }: { id: string }) {
             </dl>
             {active ? (
               <div className={styles.actions}>
-                {b.status === "PENDING" ? (
+                {b.status === "PENDING" && !transferOpen ? (
                   <>
                     <ActionForm onSubmit={doStatus("CONFIRMED", "Reserva confirmada.")} submitLabel="Confirmar" />
                     <ActionForm onSubmit={doStatus("REJECTED", "Solicitud rechazada. El turno quedó libre.", "Rechazada por el complejo")} submitLabel="Rechazar" variant="danger" quietSuccess confirm={{ title: "¿Rechazar la solicitud?", body: "El turno quedará libre." }} />

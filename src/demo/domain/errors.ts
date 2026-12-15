@@ -38,6 +38,8 @@ const MESSAGES = {
   PAYMENTS_NOT_CONFIGURED: "El complejo todavía no configuró sus datos de cobro.",
   AMOUNT_UNAVAILABLE: "No se pudo calcular el importe a transferir.",
   REFERENCE_ALREADY_USED: "Ese número de operación ya se usó para confirmar otra reserva.",
+  RECEIPT_INVALID: "El comprobante debe ser una imagen JPG, PNG o WebP liviana.",
+  RECEIPT_NOT_ALLOWED: "Ya no se puede adjuntar un comprobante: la reserva está cerrada o el pago ya fue verificado.",
   NOT_FOUND: "No encontramos lo que buscabas.",
 } as const;
 

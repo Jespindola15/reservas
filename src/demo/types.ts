@@ -129,12 +129,22 @@ export type DemoBooking = {
   idempotencyKey?: string;
   /** Referencia bancaria verificada (normalizada). Una misma referencia no puede confirmar dos reservas. */
   paymentReference?: string | null;
+  /** Comprobante opcional que adjuntó el jugador (un máximo de uno por reserva). */
+  receipt?: DemoReceipt;
   /** Quién cargó la reserva (id de `staff`). Ausente = no se registró (reservas online o datos de ejemplo). */
   createdBy?: string | null;
   /** Cantidad de reprogramaciones y fecha de la última (como los eventos `booking.rescheduled` del producto real). Ausente = ninguna. */
   reschedules?: number;
   lastRescheduledAt?: string | null;
 };
+
+/**
+ * Comprobante OPCIONAL de la transferencia (solo local). O bien una imagen reducida guardada en este navegador, o un
+ * comprobante de EJEMPLO (`sample`) que se dibuja con los datos de la reserva. No acredita el pago.
+ */
+export type DemoReceipt =
+  | { sample: true; uploadedAt: string }
+  | { sample?: false; contentType: "image/jpeg" | "image/png" | "image/webp"; dataUrl: string; fileName: string | null; uploadedAt: string };
 
 export type DemoTransferSnapshot = {
   alias: string;

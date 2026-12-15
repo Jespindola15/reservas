@@ -1,8 +1,9 @@
 import { putEntity } from "../store/overlay";
 import { nextId } from "../store/overlay";
-import type { DemoBooking, DemoCourt, DemoDataset, DemoMessage, DemoOverlay } from "../types";
+import type { DemoBooking, DemoCourt, DemoDataset, DemoMessage, DemoOverlay, DemoReceipt } from "../types";
 import { blocks, daySlots, exceptionsFor, findConflict, validateSlot, type DaySlot } from "./availability";
 import { DemoError } from "./errors";
+import { validateReceipt } from "./receipt";
 import { bookingFinancial, paidTotals } from "./finance";
 import { addPayment, newCode, resolveCustomer, type Ctx } from "./mutations";
 import { amountDueFor, priceFor } from "./rules";
@@ -134,24 +135,37 @@ export const normalizeReference = (v: string | null | undefined): string | null 
 }
 
 /** El jugador informa su transferencia SIMULADA. No confirma nada: el turno sigue bloqueado hasta que el complejo la revise. */
-export function reportTransfer(ov: DemoOverlay, view: DemoDataset, ctx: Ctx, bookingId: string, rawReference: string | null): { status: "reported"; reviewUntil: string } | { status: "late" } {
+export function reportTransfer(ov: DemoOverlay, view: DemoDataset, ctx: Ctx, bookingId: string, rawReference: string | null, rawReceipt: DemoReceipt | null = null): { status: "reported"; reviewUntil: string } | { status: "late" } {
   const b = mustBooking(view, bookingId);
+  const receipt = validateReceipt(rawReceipt);
   if (b.paymentStatus === "TRANSFER_REPORTED") throw new DemoError("ALREADY_PROCESSED");
   const expired = b.status === "EXPIRED" || (b.status === "PENDING" && b.expiresAt !== null && Date.parse(b.expiresAt) <= ctx.now.getTime());
   if (expired && b.paymentStatus === "AWAITING_TRANSFER") {
     // Nunca se reconfirma sola: queda una incidencia para que el complejo decida (una sola mientras esté abierta).
     openIncident(ov, view, ctx, b.id, "LATE_TRANSFER", b.amountDue, rawReference ? `Referencia informada: ${normalizeReference(rawReference) ?? "—"}` : "El jugador informó la transferencia después del plazo.");
+    if (receipt) putEntity(ov, "bookings", { ...b, receipt });
     return { status: "late" };
   }
   if (b.status !== "PENDING" || b.paymentStatus !== "AWAITING_TRANSFER") throw new DemoError("TRANSFER_NOT_PENDING");
   const reviewUntil = iso(new Date(ctx.now.getTime() + (b.transfer?.reviewWindowMinutes ?? view.paymentSettings.reviewWindowMinutes) * 60_000));
   const ref = normalizeReference(rawReference);
-  putEntity(ov, "bookings", { ...b, paymentStatus: "TRANSFER_REPORTED", transferReportedAt: iso(ctx.now), transferReference: ref, expiresAt: reviewUntil, updatedAt: iso(ctx.now), version: b.version + 1 });
+  putEntity(ov, "bookings", { ...b, paymentStatus: "TRANSFER_REPORTED", transferReportedAt: iso(ctx.now), transferReference: ref, expiresAt: reviewUntil, updatedAt: iso(ctx.now), version: b.version + 1, ...(receipt ? { receipt } : {}) });
   if (ref && view.bookings.some((o) => o.id !== b.id && (o.transferReference === ref || o.paymentReference === ref))) {
     openIncident(ov, view, ctx, b.id, "DUPLICATE_REFERENCE", b.amountDue, `El n.º de operación ${ref} ya figura en otra reserva.`);
   }
   addMessage(ov, ctx, b, "TRANSFER_PENDING", `(Simulado) Transferencia informada de la reserva ${b.code}: pendiente de verificación.`);
   return { status: "reported", reviewUntil };
+}
+
+/** Adjuntar o reemplazar el comprobante después de informar: solo con la reserva abierta y el pago sin verificar. */
+export function attachReceipt(ov: DemoOverlay, view: DemoDataset, ctx: Ctx, bookingId: string, rawReceipt: DemoReceipt): DemoBooking {
+  const b = mustBooking(view, bookingId);
+  const receipt = validateReceipt(rawReceipt);
+  if (!receipt) throw new DemoError("RECEIPT_INVALID");
+  if (b.status !== "PENDING" || (b.paymentStatus !== "TRANSFER_REPORTED" && b.paymentStatus !== "AWAITING_TRANSFER")) throw new DemoError("RECEIPT_NOT_ALLOWED");
+  const next = { ...b, receipt, updatedAt: iso(ctx.now) };
+  putEntity(ov, "bookings", next);
+  return next;
 }
 
 export type ConfirmInput = { receivedAmount: number; difference?: "" | "ACCEPT_PARTIAL" | "ACCEPT_OVERPAID"; note?: string | null; reference?: string | null; expectedVersion: number };

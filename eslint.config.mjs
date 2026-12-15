@@ -9,7 +9,7 @@ import nextTs from "eslint-config-next/typescript";
 // Solo se permiten módulos puros (sin base de datos, sesiones, correo ni red).
 // -----------------------------------------------------------------------------
 const DEMO_ALLOWED_MODULES = [
-  "booking/states", "booking/pricing", "booking/time", "booking/schemas",
+  "booking/states", "booking/pricing", "booking/time", "booking/schemas", "booking/transfer-review",
   "exports/common", "exports/csv-table", "exports/safe", "exports/types", "exports/xlsx",
   "messaging/templates", "messaging/booking-messages", "messaging/availability-message", "messaging/event-labels",
   "notifications/labels", "notifications/templates",

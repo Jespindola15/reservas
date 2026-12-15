@@ -60,14 +60,12 @@ test("recorrido completo: avanza solo cuando el resultado ocurre de verdad y ter
   await page.getByRole("button", { name: "Ya realicé la transferencia" }).click();
   await page.getByRole("button", { name: "Sí, ya transferí" }).click();
   await stepIs(page, "tr-1");
-  await expect(page).toHaveURL(/\/transferencias/);
+  await expect(page).toHaveURL(/\/reservas\/[^/]+$/);
   await next(page); await stepIs(page, "tr-2");
 
-  // Solo la transferencia de LA reserva guiada confirma la etapa.
-  const item = page.locator(`li[data-code="${code}"]`);
-  await item.getByText("Confirmar pago", { exact: true }).click();
-  await item.getByRole("button", { name: "Confirmar: el dinero llegó" }).click();
-  await item.getByRole("button", { name: "Sí, verifiqué el pago" }).click();
+  // Solo la transferencia de LA reserva guiada confirma la etapa: se verifica desde su propio detalle.
+  await page.getByTestId("transfer-review").getByRole("button", { name: /^Confirmar pago de \$.* y reserva$/ }).click();
+  await page.getByRole("button", { name: "Sí, verifiqué el pago" }).click();
   await stepIs(page, "sal-1");
   await expect(page).toHaveURL(/\/reservas\//);
   await next(page); await stepIs(page, "sal-2");
