@@ -7,6 +7,7 @@ import { AppError } from "@/lib/errors";
 import { readTransferSnapshot } from "@/modules/payments/transfers";
 import { publicTransferInfo } from "@/modules/payments/public";
 import { reportTransferInTx } from "@/modules/payments/transfers";
+import { saveReceiptInTx, type PreparedReceipt } from "@/modules/payments/receipts";
 import { publicTenantContext } from "@/modules/tenant/public";
 import { enqueueBookingEvent } from "@/modules/notifications/outbox";
 import { mapDbError } from "./service";
@@ -95,6 +96,7 @@ export async function getPublicBooking(slug: string, code: string, token: string
   // Pagos registrados por el complejo (V2 etapa D): el jugador ve cuánto abonó y cuánto le queda.
   const totals = (await withTenant(ctx, (tx) => paidTotalsByBooking(tx, ctx.tenantId, [b.id]))).get(b.id) ?? NO_PAYMENTS;
   const fin = financialState(b.priceAmount, totals, b.status);
+  const receipt = await withTenant(ctx, (tx) => tx.bookingReceipt.findFirst({ where: { tenantId: ctx.tenantId, bookingId: b.id }, select: { id: true } }));
   return {
     code: b.code,
     status: expired ? ("EXPIRED" as const) : b.status,
@@ -119,6 +121,8 @@ export async function getPublicBooking(slug: string, code: string, token: string
     /** El estado puede cambiar todavía (vale la pena actualizar la página). */
     live: (!expired && b.status === "PENDING") || (b.status === "CONFIRMED" && b.endsAt > now),
     transferReportedAt: b.transferReportedAt,
+    /** El jugador ya adjuntó un comprobante (nunca se le devuelve el archivo). */
+    hasReceipt: receipt !== null,
     /** Hora del servidor al armar la vista: el contador del jugador no depende de su reloj. */
     serverNow: now,
     // Datos para transferir: solo mientras la reserva espera la transferencia o su revisión.
@@ -129,9 +133,24 @@ export async function getPublicBooking(slug: string, code: string, token: string
 }
 
 /** El jugador (invitado o con cuenta) informa su transferencia con el enlace privado. */
-export async function reportTransferByLink(slug: string, code: string, token: string, reference: string | null, actor: Actor, now: Date = new Date()) {
+export async function reportTransferByLink(slug: string, code: string, token: string, reference: string | null, actor: Actor, now: Date = new Date(), receipt: PreparedReceipt | null = null) {
   const { ctx, booking } = await loadByCode(slug, code, token);
-  return withTenant(ctx, (tx) => reportTransferInTx(tx, ctx.tenantId, booking.id, reference, actor, now));
+  return withTenant(ctx, (tx) => reportTransferInTx(tx, ctx.tenantId, booking.id, reference, actor, now, receipt));
+}
+
+/**
+ * Adjunta (o reemplaza) el comprobante DESPUÉS de informar la transferencia. Solo mientras la reserva
+ * sigue abierta y el pago todavía no fue verificado: un comprobante nunca cambia un pago ya acreditado.
+ */
+export async function attachReceiptByLink(slug: string, code: string, token: string, receipt: PreparedReceipt, actor: Actor) {
+  const { ctx, booking } = await loadByCode(slug, code, token);
+  await withTenant(ctx, async (tx) => {
+    const b = await tx.booking.findFirst({ where: { id: booking.id, tenantId: ctx.tenantId }, select: { id: true, code: true, status: true, paymentStatus: true, customerName: true } });
+    if (!b) throw new AppError("INVALID_LINK");
+    if (b.status !== "PENDING" || (b.paymentStatus !== "TRANSFER_REPORTED" && b.paymentStatus !== "AWAITING_TRANSFER")) throw new AppError("RECEIPT_NOT_ALLOWED");
+    await saveReceiptInTx(tx, ctx.tenantId, b.id, receipt);
+    await audit(tx, { tenantId: ctx.tenantId, actor, action: "booking.receipt.attached", entityType: "booking", entityId: b.id, metadata: { contentType: receipt.contentType, sizeBytes: receipt.data.length } });
+  });
 }
 
 /** Cancelación por el jugador con su enlace privado, dentro del plazo del complejo. */

@@ -13,6 +13,10 @@ import { getBookingPayments, KIND_LABEL, METHOD_LABEL, PAYMENT_METHODS } from "@
 import { WhatsAppButton } from "@/components/whatsapp/WhatsAppButton";
 import { SuccessNotice } from "@/components/whatsapp/SuccessNotice";
 import { SettleBalance } from "@/components/payments/SettleBalance";
+import { TransferDecision } from "@/components/payments/TransferDecision";
+import { hasTransferFlow, transferIsOpen, transferReviewActions, transferReviewHint, transferReviewKey, TRANSFER_REVIEW_LABEL } from "@/modules/booking/transfer-review";
+import { INCIDENT_LABEL, readTransferSnapshot } from "@/modules/payments/transfers";
+import { confirmTransferAction, rejectTransferAction } from "../../transferencias/actions";
 import { BookingStates } from "@/components/status/BookingStates";
 import { canSettle, financialState, operationalState } from "@/modules/booking/states";
 import { formatMoney } from "@/modules/booking/pricing";
@@ -47,6 +51,8 @@ const OK_NOTICES: Record<string, { text: string; statuses: string[]; whatsapp?: 
   completed: { text: "Marcada como jugada.", statuses: ["COMPLETED"] },
   no_show: { text: "Marcada como ausente.", statuses: ["NO_SHOW"] },
   rescheduled: { text: "Reserva reprogramada.", statuses: ["PENDING", "CONFIRMED"], whatsapp: "reprogramada" },
+  transfer_verified: { text: "Pago verificado y reserva confirmada. Ya avisamos al jugador.", statuses: ["CONFIRMED", "COMPLETED"], whatsapp: "transferencia-aprobada" },
+  transfer_rejected: { text: "Reserva rechazada. El turno quedó libre.", statuses: ["REJECTED"], whatsapp: "transferencia-rechazada" },
 };
 
 export default async function BookingDetailPage({ params, searchParams }: { params: Promise<{ slug: string; bookingId: string }>; searchParams: Promise<{ ok?: string }> }) {
@@ -62,7 +68,7 @@ export default async function BookingDetailPage({ params, searchParams }: { para
     if (isAppError(e) && (e.code === "BOOKING_NOT_FOUND" || e.code === "VALIDATION_ERROR")) notFound();
     throw e;
   }
-  const { booking: b, history } = data;
+  const { booking: b, history, receipt, incidents, verifiedByName } = data;
   const tz = tenant.timezone;
   const now = new Date();
   const canManage = hasPermission(role, "booking.manage");
@@ -77,6 +83,13 @@ export default async function BookingDetailPage({ params, searchParams }: { para
   const state = operationalState(b, now);
   const canPay = hasPermission(role, "payment.record");
   const canVoid = hasPermission(role, "payment.void");
+  const canVerify = hasPermission(role, "payments.verify");
+  const canReadPayments = hasPermission(role, "payments.read");
+  const showTransfer = hasTransferFlow(b) && canReadPayments;
+  const tKey = transferReviewKey(b, now);
+  const tActions = transferReviewActions(tKey, canVerify);
+  const snap = readTransferSnapshot(b.transferSnapshot);
+  const transferOpen = transferIsOpen(b, now);
   const hidden = (
     <>
       <input type="hidden" name="bookingId" value={b.id} />
@@ -105,6 +118,78 @@ export default async function BookingDetailPage({ params, searchParams }: { para
 
       <div className={styles.columns}>
         <div className={ui.stack}>
+          {showTransfer ? (
+            <section className={`${ui.card} ${transferOpen ? styles.transferOpen : ""}`} aria-labelledby="transferencia" id="transferencia">
+              <div className={ui.cardHeader}>
+                <h2 id="transferencia">Pago por transferencia</h2>
+                <span className={`${ui.badge} ${tKey === "VERIFIED" ? ui.badgeCONFIRMED : tKey === "REPORTED" ? ui.badgePENDING : ""}`}>{TRANSFER_REVIEW_LABEL[tKey]}</span>
+              </div>
+              <p className={ui.muted}>{transferReviewHint(tKey)}</p>
+              <dl className={styles.dl}>
+                <dt>Seña requerida</dt><dd><strong>{formatMoney(b.amountDue, b.currency)}</strong></dd>
+                <dt>Importe verificado</dt><dd>{b.paymentReceivedAmount !== null ? formatMoney(b.paymentReceivedAmount, b.currency) : <span className={ui.faint}>Todavía no verificado</span>}</dd>
+                <dt>Saldo pendiente</dt><dd>{pay.balance.due === null ? "Precio a confirmar" : pay.balance.due === 0 ? <span className={`${ui.badge} ${ui.badgeCONFIRMED}`}>Saldado</span> : b.status === "CONFIRMED" || b.status === "COMPLETED" ? <strong>{formatMoney(pay.balance.due, b.currency)}</strong> : <span>{formatMoney(Math.max(0, (b.priceAmount ?? 0) - (b.amountDue ?? 0)), b.currency)} <span className={ui.cellSub}>a pagar en el complejo</span></span>}</dd>
+                <dt>Titular que transfiere</dt><dd>{b.transferPayerName ?? <span className={ui.faint}>El mismo jugador ({b.customerName})</span>}</dd>
+                <dt>N.º de operación</dt><dd>{b.transferReference ?? <span className={ui.faint}>No informado</span>}</dd>
+                <dt>Informada</dt><dd>{b.transferReportedAt ? formatLocalDateTime(b.transferReportedAt, tz) : <span className={ui.faint}>El jugador todavía no avisó</span>}</dd>
+                {transferOpen && b.expiresAt ? (<><dt>{tKey === "REPORTED" ? "Plazo para revisar" : "Plazo para transferir"}</dt><dd>hasta {formatLocalDateTime(b.expiresAt, tz)}</dd></>) : null}
+                {snap ? (<><dt>Cuenta mostrada al jugador</dt><dd>{[snap.alias, snap.cbuCvu, snap.holderName].filter(Boolean).join(" · ")}</dd></>) : null}
+                {b.paymentVerifiedAt ? (<><dt>Verificada</dt><dd>{formatLocalDateTime(b.paymentVerifiedAt, tz)}{verifiedByName ? ` · ${verifiedByName}` : ""}{b.paymentReference ? ` · ref. ${b.paymentReference}` : ""}</dd></>) : null}
+                {tKey === "REJECTED" && b.cancelReason ? (<><dt>Motivo del rechazo</dt><dd>{b.cancelReason}</dd></>) : null}
+              </dl>
+
+              <div className={styles.receipt}>
+                <h3>Comprobante</h3>
+                {receipt ? (
+                  <>
+                    {receipt.contentType === "application/pdf" ? (
+                      <p><a className={`${ui.button} ${ui.buttonSecondary} ${ui.buttonSmall}`} href={`/panel/${slug}/reservas/${b.id}/comprobante`} target="_blank" rel="noopener noreferrer">Abrir comprobante (PDF)</a></p>
+                    ) : (
+                      <a href={`/panel/${slug}/reservas/${b.id}/comprobante`} target="_blank" rel="noopener noreferrer" aria-label="Abrir el comprobante en una pestaña nueva">
+                        {/* eslint-disable-next-line @next/next/no-img-element -- imagen privada servida por una ruta autenticada */}
+                        <img src={`/panel/${slug}/reservas/${b.id}/comprobante`} alt={`Comprobante de transferencia de ${b.customerName}`} loading="lazy" />
+                      </a>
+                    )}
+                    <p className={ui.faint}>Adjuntado por el jugador el {formatLocalDateTime(receipt.uploadedAt, tz)}. Es solo un dato para revisar: no acredita el pago.</p>
+                  </>
+                ) : (
+                  <p className={ui.muted}>El jugador no adjuntó comprobante. Podés verificar igual con el n.º de operación y el importe.</p>
+                )}
+              </div>
+
+              {incidents.length ? (
+                <div className={styles.receipt}>
+                  <h3>Incidencias de pago</h3>
+                  <ul className={ui.stackSm} style={{ listStyle: "none", padding: 0, margin: 0 }}>
+                    {incidents.map((i) => (
+                      <li key={i.id}>
+                        <strong>{INCIDENT_LABEL[i.kind as keyof typeof INCIDENT_LABEL] ?? i.kind}</strong> · {i.status === "OPEN" ? "Abierta" : "Cerrada"}
+                        <div className={ui.faint}>{formatLocalDateTime(i.createdAt, tz)}{i.amount ? ` · ${formatMoney(i.amount, b.currency)}` : ""}{i.notes ? ` · ${i.notes}` : ""}</div>
+                      </li>
+                    ))}
+                  </ul>
+                  <p><Link href={`/panel/${slug}/transferencias?reserva=${b.id}`}>Gestionar en Transferencias</Link></p>
+                </div>
+              ) : null}
+
+              {tActions.verify ? (
+                <TransferDecision
+                  confirmAction={confirmTransferAction.bind(null, slug, b.id, b.version, "reserva")}
+                  rejectAction={rejectTransferAction.bind(null, slug, b.id, b.version, "reserva")}
+                  code={b.code}
+                  amountDue={b.amountDue}
+                  currency={b.currency}
+                  reference={b.transferReference}
+                />
+              ) : tActions.needsPermission ? (
+                <p className={`${ui.alert} ${ui.alertInfo}`}>Para verificar este pago hace falta ser Dueño o Administrador. Pedile a alguien con ese rol que lo confirme.</p>
+              ) : null}
+              <p className={ui.faint} style={{ marginBottom: 0 }}>
+                Todos los pagos de esta reserva están en <a href="#pagos">Pagos y señas</a>. <Link href={`/panel/${slug}/transferencias?reserva=${b.id}`}>Ver en Transferencias</Link>
+              </p>
+            </section>
+          ) : null}
+
           <section className={ui.card} aria-labelledby="turno">
             <div className={ui.cardHeader}><h2 id="turno">Turno</h2></div>
             <dl className={styles.dl}>
@@ -124,7 +209,7 @@ export default async function BookingDetailPage({ params, searchParams }: { para
             </dl>
             {canManage && active ? (
               <div className={styles.actions}>
-                {b.status === "PENDING" ? (
+                {b.status === "PENDING" && !transferOpen ? (
                   <>
                     <ActionForm action={confirmBookingAction.bind(null, slug)} submitLabel="Confirmar">{hidden}</ActionForm>
                     <ActionForm action={rejectBookingAction.bind(null, slug)} submitLabel="Rechazar" variant="danger" confirm={{ title: "¿Rechazar la solicitud?", body: "El turno quedará libre." }}>{hidden}</ActionForm>
