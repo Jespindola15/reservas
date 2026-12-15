@@ -5,6 +5,7 @@ import { ActionForm } from "@/components/ActionForm";
 import { FilterBar } from "@/components/FilterBar";
 import ui from "@/components/ui.module.css";
 import { requireTenantPage } from "@/lib/auth/page";
+import { TransferDecision } from "@/components/payments/TransferDecision";
 import { WhatsAppButton } from "@/components/whatsapp/WhatsAppButton";
 import { SuccessNotice } from "@/components/whatsapp/SuccessNotice";
 import { bookingRefByCode } from "@/modules/messaging/service";
@@ -34,7 +35,6 @@ function remaining(until: Date | null, now: Date) {
   const m = Math.ceil(ms / 60_000);
   return m >= 60 ? `${Math.floor(m / 60)} h ${m % 60} min` : `${m} min`;
 }
-const pesos = (cents: number | null) => (cents === null ? "" : String(Math.round(cents / 100)));
 
 export default async function TransfersPage({ params, searchParams }: { params: Promise<{ slug: string }>; searchParams: Promise<Record<string, string | undefined>> }) {
   const { slug } = await params;
@@ -43,7 +43,7 @@ export default async function TransfersPage({ params, searchParams }: { params: 
   if (!access) notFound();
   const { ctx, tenant, role } = access;
   const canVerify = hasPermission(role, "payments.verify");
-  const data = await listTransferQueue(ctx, { estado: sp.estado, q: sp.q, cancha: sp.cancha, fecha: sp.fecha });
+  const data = await listTransferQueue(ctx, { estado: sp.estado, q: sp.q, cancha: sp.cancha, fecha: sp.fecha, reserva: sp.reserva });
   const tz = tenant.timezone;
   // Avisos tras aprobar/rechazar: solo si la reserva quedó realmente en ese estado.
   const vRef = sp.verificada ? await bookingRefByCode(ctx, sp.verificada) : null;
@@ -80,6 +80,11 @@ export default async function TransfersPage({ params, searchParams }: { params: 
           closeHref={`/panel/${slug}/transferencias`}
           whatsapp={{ slug, bookingId: rejected.id, prefer: "transferencia-rechazada", name: rejected.customerName }}
         />
+      ) : null}
+      {data.reserva ? (
+        <p className={`${ui.alert} ${ui.alertInfo}`} role="status">
+          Mostrando la transferencia de una reserva. <Link href={`/panel/${slug}/transferencias`}>Ver todas las transferencias</Link>
+        </p>
       ) : null}
       <nav className={styles.tabs} aria-label="Estado">
         {TABS.map((t) => {
@@ -119,7 +124,7 @@ export default async function TransfersPage({ params, searchParams }: { params: 
               const left = b.status === "PENDING" ? remaining(b.expiresAt, data.now) : null;
               const pending = b.status === "PENDING";
               return (
-                <li key={b.id} className={`${ui.card} ${styles.item}`}>
+                <li key={b.id} id={`reserva-${b.id}`} className={`${ui.card} ${styles.item}`}>
                   {/* Resumen compacto: jugador, cancha, horario, importe y estado. El resto, plegado. */}
                   <div className={styles.summary}>
                     <div className={styles.summaryMain}>
@@ -139,10 +144,11 @@ export default async function TransfersPage({ params, searchParams }: { params: 
                       <div><dt>Titular</dt><dd>{b.transferPayerName ?? `${b.customerName} (el jugador)`}</dd></div>
                       <div><dt>N.º de operación</dt><dd>{b.transferReference ?? <span className={ui.faint}>No informado</span>}</dd></div>
                       <div><dt>Informada</dt><dd>{b.transferReportedAt ? formatLocalDateTime(b.transferReportedAt, tz) : "—"}</dd></div>
+                      <div><dt>Comprobante</dt><dd>{b.receipt ? <Link href={`/panel/${slug}/reservas/${b.id}#transferencia`}>Ver comprobante</Link> : <span className={ui.faint}>No adjuntado</span>}</dd></div>
                     </dl>
                   ) : null}
                   {pending && left ? <p className={left === "vencido" ? `${ui.faint} ${ui.textDanger}` : ui.faint} style={{ margin: 0 }}>{b.paymentStatus === "TRANSFER_REPORTED" ? "Tiempo para revisar" : "Tiempo para transferir"}: {left}</p> : null}
-                  <details className={styles.more}>
+                  <details className={styles.more} open={Boolean(data.reserva)}>
                     <summary>Más datos · {b.code}</summary>
                     <dl className={styles.dl}>
                       <dt>Código</dt><dd className={styles.code}>{b.code}</dd>
@@ -162,42 +168,21 @@ export default async function TransfersPage({ params, searchParams }: { params: 
                   </details>
                   <div className={styles.actions}>
                     {pending && canVerify ? (
-                      <>
-                        <details className={styles.action}>
-                          <summary className={`${ui.button} ${ui.buttonSmall}`}>Confirmar pago</summary>
-                          <ActionForm action={confirmTransferAction.bind(null, slug, b.id, b.version)} submitLabel="Confirmar: el dinero llegó" className={ui.stack}
-                            confirm={{ title: `¿Confirmar ${b.code}?`, body: "Confirmá solo si verificaste el dinero en tu cuenta. La reserva quedará confirmada y se avisará al jugador.", confirmLabel: "Sí, verifiqué el pago" }}>
-                            <label className={ui.field}>
-                              <span className={ui.label}>Importe recibido (pesos)</span>
-                              <input className={ui.input} name="receivedAmount" inputMode="decimal" required defaultValue={pesos(b.amountDue)} pattern="\d{1,9}([.,]\d{1,2})?" />
-                            </label>
-                            <label className={ui.field}><span className={ui.label}>N.º de operación verificado (opcional)</span><input className={ui.input} name="reference" maxLength={60} defaultValue={b.transferReference ?? ""} autoComplete="off" /><span className={ui.hint}>Un mismo número no puede confirmar dos reservas.</span></label>
-                            <label className={ui.field}><span className={ui.label}>Si el importe no coincide</span>
-                              <select className={ui.select} name="difference" defaultValue="">
-                                <option value="">El importe coincide</option>
-                                <option value="ACCEPT_PARTIAL">Recibí menos: confirmar igual y registrar la diferencia</option>
-                                <option value="ACCEPT_OVERPAID">Recibí más: confirmar y devolver la diferencia</option>
-                              </select>
-                            </label>
-                            <label className={ui.field}><span className={ui.label}>Nota (opcional)</span><input className={ui.input} name="note" maxLength={300} /></label>
-                          </ActionForm>
-                        </details>
-                        <details className={styles.action}>
-                          <summary className={`${ui.button} ${ui.buttonSmall} ${ui.buttonDanger}`}>Rechazar</summary>
-                          <ActionForm action={rejectTransferAction.bind(null, slug, b.id, b.version)} submitLabel="Rechazar reserva" variant="danger" className={ui.stack}
-                            confirm={{ title: `¿Rechazar ${b.code}?`, body: "El horario quedará libre y se avisará al jugador con el motivo.", confirmLabel: "Sí, rechazar" }}>
-                            <label className={ui.field}><span className={ui.label}>Motivo (lo ve el jugador)</span><input className={ui.input} name="reason" required minLength={3} maxLength={300} placeholder="No recibimos la transferencia" /></label>
-                            <label className={ui.checkbox}><input type="checkbox" name="moneyReceived" /> Recibí dinero igual (queda una incidencia para gestionar la devolución)</label>
-                            <label className={ui.field}><span className={ui.label}>Importe recibido (opcional)</span><input className={ui.input} name="receivedAmount" inputMode="decimal" /></label>
-                          </ActionForm>
-                        </details>
-                      </>
+                      <TransferDecision
+                        confirmAction={confirmTransferAction.bind(null, slug, b.id, b.version, "transferencias")}
+                        rejectAction={rejectTransferAction.bind(null, slug, b.id, b.version, "transferencias")}
+                        code={b.code}
+                        amountDue={b.amountDue}
+                        currency={b.currency}
+                        reference={b.transferReference}
+                        quick={false}
+                      />
                     ) : null}
+                    <Link className={`${ui.button} ${ui.buttonSmall} ${ui.buttonSecondary}`} href={`/panel/${slug}/reservas/${b.id}#transferencia`}>Abrir reserva</Link>
                     <WhatsAppButton slug={slug} bookingId={b.id} name={b.customerName} small />
                     <details className={styles.action}>
                       <summary className={`${ui.button} ${ui.buttonSmall} ${ui.buttonGhost}`}>Más acciones</summary>
                       <div className={styles.actions}>
-                    <Link className={`${ui.button} ${ui.buttonSmall} ${ui.buttonGhost}`} href={`/panel/${slug}/reservas/${b.id}`}>Ver reserva</Link>
                     <details className={styles.action}>
                       <summary className={`${ui.button} ${ui.buttonSmall} ${ui.buttonGhost}`}>Nota interna</summary>
                       <ActionForm action={transferNoteAction.bind(null, slug, b.id)} submitLabel="Guardar nota" small className={ui.stack}>
