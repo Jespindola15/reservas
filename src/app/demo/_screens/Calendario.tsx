@@ -172,6 +172,26 @@ function DayAgenda({ view, now, courts, date, qs, selected, rows }: { view: Demo
   };
   const list = courts.map((c) => { const slots = slotsFor(c); return { c, slots, free: slots.filter((x) => x.state === "free").length, busy: slots.filter((x) => x.state === "busy").length }; });
   const current = list.find((x) => x.c.id === selected) ?? list[0];
+  const pastSlots = current ? current.slots.filter((x) => x.state === "past") : [];
+  const upcomingSlots = current ? current.slots.filter((x) => x.state !== "past") : [];
+  const renderSlots = (cur: NonNullable<typeof current>, slots: S[]) => (
+              <ul className={styles.hourGrid}>
+                {slots.map((x) => {
+                  const hh = minutesToHHMM(x.m % 1440);
+                  if (x.state === "busy" && x.r) return (
+                    <li key={x.m}><Link href={`${qs({ reserva: x.r.b.id })}#ficha-turno`} className={`${styles.hourCell} ${styles.hourBusy}`}>
+                      <span className={styles.hourTime}>{hh}</span><span className={styles.hourWho}>{x.r.b.customerName}</span>
+                      <BookingStates state={x.r.state} paymentStatus={x.r.b.paymentStatus} money={x.r.money} currency={x.r.b.currency} compact /></Link></li>
+                  );
+                  if (x.state === "free") return (
+                    <li key={x.m}><Link className={`${styles.hourCell} ${styles.hourFree}`} href={qs({ nueva: "1", court: cur.c.id, time: minutesToHHMM(x.m % 1440), date: x.m >= 1440 ? midnight.plus({ days: 1 }).toISODate()! : date })} aria-label={`Reservar ${cur.c.name} a las ${hh}`}>
+                      <span className={styles.hourTime}>{hh}</span><span className={styles.hourWho}>Libre · reservar</span></Link></li>
+                  );
+                  return <li key={x.m}><span className={`${styles.hourCell} ${x.state === "blocked" ? styles.hourBlocked : styles.hourPast}`}><span className={styles.hourTime}>{hh}</span><span className={styles.hourWho}>{x.state === "blocked" ? "Bloqueado" : "Pasado"}</span></span></li>;
+                })}
+              </ul>
+            );
+  
   return (
     <div className={ui.stack}>
       {list.length ? (
@@ -186,21 +206,15 @@ function DayAgenda({ view, now, courts, date, qs, selected, rows }: { view: Demo
       {current ? (
         <section aria-label={`Día de ${current.c.name}`}>
           {current.slots.length === 0 ? <p className={ui.empty}>{current.c.name} no abre este día.</p> : (
-            <ul className={styles.hourGrid}>
-              {current.slots.map((x) => {
-                const hh = minutesToHHMM(x.m % 1440);
-                if (x.state === "busy" && x.r) return (
-                  <li key={x.m}><Link href={`${qs({ reserva: x.r.b.id })}#ficha-turno`} className={`${styles.hourCell} ${styles.hourBusy}`}>
-                    <span className={styles.hourTime}>{hh}</span><span className={styles.hourWho}>{x.r.b.customerName}</span>
-                    <BookingStates state={x.r.state} paymentStatus={x.r.b.paymentStatus} money={x.r.money} currency={x.r.b.currency} compact /></Link></li>
-                );
-                if (x.state === "free") return (
-                  <li key={x.m}><Link className={`${styles.hourCell} ${styles.hourFree}`} href={qs({ nueva: "1", court: current.c.id, time: minutesToHHMM(x.m % 1440), date: x.m >= 1440 ? midnight.plus({ days: 1 }).toISODate()! : date })} aria-label={`Reservar ${current.c.name} a las ${hh}`}>
-                    <span className={styles.hourTime}>{hh}</span><span className={styles.hourWho}>Libre · reservar</span></Link></li>
-                );
-                return <li key={x.m}><span className={`${styles.hourCell} ${x.state === "blocked" ? styles.hourBlocked : styles.hourPast}`}><span className={styles.hourTime}>{hh}</span><span className={styles.hourWho}>{x.state === "blocked" ? "Bloqueado" : "Pasado"}</span></span></li>;
-              })}
-            </ul>
+            <>
+              {pastSlots.length >= 2 ? (
+                <details className={ui.details}>
+                  <summary>Ya pasaron ({pastSlots.length} horarios de hoy)</summary>
+                  {renderSlots(current, pastSlots)}
+                </details>
+              ) : null}
+              {renderSlots(current, pastSlots.length >= 2 ? upcomingSlots : current.slots)}
+            </>
           )}
         </section>
       ) : null}

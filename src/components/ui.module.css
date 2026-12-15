@@ -249,3 +249,12 @@ a.statTile:hover { border-color: var(--border-strong); background: var(--surface
 .moneyPaid { border-color: rgb(160 248 2 / 45%); color: var(--lime); }
 .moneyDue { border-color: rgb(247 189 74 / 50%); color: var(--warning); }
 .actionsInline { display: flex; align-items: center; gap: var(--sp-2); flex-wrap: wrap; }
+
+/* Tarjeta plegable (CollapsibleCard) */
+.collapsibleSummary { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-3); cursor: pointer; list-style: none; min-height: 44px; }
+.collapsibleSummary::-webkit-details-marker { display: none; }
+.collapsibleSummary::after { content: "+"; font-size: 1.25rem; color: var(--text-muted); margin-left: auto; }
+.collapsibleCard[open] > .collapsibleSummary::after { content: "–"; }
+.collapsibleSummary .muted { display: none; }
+.collapsibleCard[open] .collapsibleSummary .muted { display: inline; }
+.collapsibleBody { padding-top: var(--sp-3); }

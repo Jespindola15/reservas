@@ -1,5 +1,6 @@
 "use client";
 
+import { CollapsibleCard } from "@/components/CollapsibleCard";
 import { useState } from "react";
 import { DateTime } from "luxon";
 import { BookingStates } from "@/components/status/BookingStates";
@@ -120,8 +121,7 @@ export function ReservaDetalle({ id }: { id: string }) {
           </section>
 
           {active && !started ? (
-            <section className={ui.card} aria-labelledby="reprogramar">
-              <div className={ui.cardHeader}><h2 id="reprogramar">Reprogramar</h2><span className={ui.muted}>Se valida horario, duración y superposición</span></div>
+            <CollapsibleCard id="reprogramar" title="Reprogramar" hint="Se valida horario, duración y superposición">
               <ActionForm
                 submitLabel="Mover reserva" className={ui.stack} confirm={{ title: "¿Mover la reserva?", body: "Si el nuevo horario está ocupado, no se cambia nada." }}
                 onSubmit={async (fd) => {
@@ -140,7 +140,7 @@ export function ReservaDetalle({ id }: { id: string }) {
                     <select className={ui.select} name="durationMinutes" defaultValue={b.durationMinutes}>{[...new Set([...(court?.allowedDurations ?? [60, 90]), b.durationMinutes])].sort((x, y) => x - y).map((d) => <option key={d} value={d}>{d} min</option>)}</select></label>
                 </div>
               </ActionForm>
-            </section>
+            </CollapsibleCard>
           ) : null}
 
           <section className={ui.card} aria-labelledby="historial">

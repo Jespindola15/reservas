@@ -4,6 +4,7 @@ import Link from "@/components/Link";
 import { notFound } from "next/navigation";
 import { DateTime } from "luxon";
 import { ActionForm } from "@/components/ActionForm";
+import { CollapsibleCard } from "@/components/CollapsibleCard";
 import ui from "@/components/ui.module.css";
 import { requireTenantPage } from "@/lib/auth/page";
 import { isAppError } from "@/lib/errors";
@@ -232,11 +233,7 @@ export default async function BookingDetailPage({ params, searchParams }: { para
           </section>
 
           {canManage && active && !started ? (
-            <section className={ui.card} aria-labelledby="reprogramar">
-              <div className={ui.cardHeader}>
-                <h2 id="reprogramar">Reprogramar</h2>
-                <span className={ui.muted}>Se valida horario y superposición en la base de datos</span>
-              </div>
+            <CollapsibleCard id="reprogramar" title="Reprogramar" hint="Se valida horario y superposición en la base de datos">
               <ActionForm action={rescheduleBookingAction.bind(null, slug)} submitLabel="Mover reserva" className={ui.stack} confirm={{ title: "¿Mover la reserva?", body: "Si el nuevo horario está ocupado, no se cambia nada." }}>
                 {hidden}
                 <div className={ui.grid2}>
@@ -262,7 +259,7 @@ export default async function BookingDetailPage({ params, searchParams }: { para
                   </label>
                 </div>
               </ActionForm>
-            </section>
+            </CollapsibleCard>
           ) : null}
 
           <section className={ui.card} aria-labelledby="historial">
