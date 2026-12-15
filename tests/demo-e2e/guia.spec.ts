@@ -216,6 +216,12 @@ test("@mobile la tarjeta es una hoja inferior, entra en pantalla y no tapa los c
   await page.getByTestId("start-tour").click();
   await stepIs(page, "inicio-1");
   const vp = page.viewportSize()!;
+  // El desplazamiento hacia el elemento resaltado es animado: esperar a que termine antes de medir.
+  await expect.poll(async () => {
+    const a = await page.evaluate(() => window.scrollY);
+    await page.waitForTimeout(150);
+    return a === (await page.evaluate(() => window.scrollY));
+  }).toBe(true);
   const box = (await card(page).boundingBox())!;
   expect(box.x).toBeGreaterThanOrEqual(0);
   expect(box.x + box.width).toBeLessThanOrEqual(vp.width);
