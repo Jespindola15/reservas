@@ -11,7 +11,7 @@
 .topbar { position: sticky; top: 0; z-index: 30; background: rgb(9 9 11 / 88%); backdrop-filter: saturate(140%) blur(12px); border-bottom: 1px solid var(--border); }
 .topbarInner { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-4); min-height: var(--topbar-h); }
 .nav { display: flex; gap: var(--sp-2); align-items: center; flex-wrap: wrap; }
-.brand { display: inline-flex; align-items: center; color: var(--text); text-decoration: none; line-height: 0; border-radius: 8px; }
+.brand { display: inline-flex; align-items: center; min-height: 44px; color: var(--text); text-decoration: none; line-height: 0; border-radius: 8px; }
 .brand:focus-visible { outline: 2px solid var(--lime); outline-offset: 4px; }
 
 /* ---------------------------------------------------------------- Superficies */
