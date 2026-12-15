@@ -82,7 +82,7 @@ export function Estadisticas() {
       </form>
       {r.error ? <p className={ui.muted} role="status">{r.error}</p> : null}
 
-      <section className={styles.kpis} aria-label="Indicadores del período" data-testid="stats-kpis">
+      <section className={styles.kpis} aria-label="Indicadores del período" data-testid="stats-kpis" data-tour="stats-kpis">
         <div className={ui.card}><div className={ui.stat}><span className={ui.statLabel}>Cobrado</span><span className={ui.statValue} data-testid="stat-collected">{money(s.collected)}</span><Delta curr={s.collected} prev={p.collected} /></div></div>
         <div className={ui.card}><div className={ui.stat}><span className={ui.statLabel}>Proyectado</span><span className={ui.statValue} data-testid="stat-projected">{money(s.projected)}</span><span className={ui.statHint}>{s.withoutPrice ? `${s.withoutPrice} reservas sin precio no suman` : "Precio de las reservas activas"}</span></div></div>
         <div className={ui.card}><div className={ui.stat}><span className={ui.statLabel}>Pendiente de cobro</span><span className={ui.statValue}>{money(s.pendingCollection)}</span><span className={ui.statHint}>Confirmadas/jugadas sin saldar{s.noShowUnpaid ? ` · inasistencias sin cobrar ${money(s.noShowUnpaid)} (no se suman: no hay política de cargo)` : ""}</span></div></div>
@@ -112,7 +112,7 @@ export function Estadisticas() {
         </section>
       </div>
 
-      <section className={ui.card} aria-labelledby="canchas">
+      <section className={ui.card} aria-labelledby="canchas" data-tour="stats-courts">
         <div className={ui.cardHeader}><h2 id="canchas">Canchas</h2></div>
         {s.courts.length === 0 ? <p className={ui.muted}>No hay canchas con actividad.</p> : (
           <div style={{ overflowX: "auto" }}>

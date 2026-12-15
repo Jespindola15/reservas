@@ -93,6 +93,7 @@ export function ExportDialog({ view, now, kind }: { view: DemoDataset; now: Date
         const a = document.createElement("a");
         a.href = href; a.download = r.filename; document.body.appendChild(a); a.click(); a.remove();
         setTimeout(() => URL.revokeObjectURL(href), 10_000);
+        window.dispatchEvent(new Event("turnup-demo:export-done"));
         setResult({ kind: "ok", message: `Descargamos ${r.filename} con ${r.total} ${cfg.unit}. Contiene datos ficticios de la demostración.` });
       } catch (e) {
         setResult({ kind: "error", message: e instanceof ExportError ? e.message : "No se pudo generar el archivo. Probá de nuevo." });
@@ -107,7 +108,7 @@ export function ExportDialog({ view, now, kind }: { view: DemoDataset; now: Date
 
   return (
     <>
-      <button type="button" className={`${ui.button} ${ui.buttonSecondary}`} onClick={() => { setOpen(true); setResult(null); ref.current?.showModal(); }}>Exportar</button>
+      <button type="button" data-tour="export" className={`${ui.button} ${ui.buttonSecondary}`} onClick={() => { setOpen(true); setResult(null); ref.current?.showModal(); }}>Exportar</button>
       <dialog ref={ref} className={`${ui.dialog} ${ui.dialogWide}`} aria-labelledby={`${id}-t`} onClose={() => setOpen(false)}>
         <div className={ui.dialogHead}>
           <h2 id={`${id}-t`}>Exportar {cfg.noun}</h2>

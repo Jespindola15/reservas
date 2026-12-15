@@ -58,7 +58,7 @@ export function Reservas() {
         <label className={ui.field}><span className={ui.label}>Hasta</span><input className={ui.input} type="date" value={sp.to ?? ""} onChange={sel("to")} /></label>
       </FilterBar>
 
-      <section className={ui.card}>
+      <section className={ui.card} data-tour="bookings-list">
         <div className={ui.cardHeader}>
           <h2>{res.total} {res.total === 1 ? "reserva" : "reservas"}</h2>
           <span className={ui.muted}>Página {res.page} de {res.pages}</span>

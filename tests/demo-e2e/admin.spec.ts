@@ -1,10 +1,21 @@
 import { expect, test, type Page } from "@playwright/test";
+import { inDays, nextSunday, nowMs } from "./clock";
 import { apiCalls, foreign, fresh, KEY, P, track } from "./helpers";
 
 test.beforeEach(async ({ page }) => { await fresh(page); });
 
-const inDays = (n: number) => new Date(Date.now() + n * 86_400_000).toISOString().slice(0, 10);
 const dayUrl = (date: string) => `${P}/calendario?view=day&date=${date}`;
+
+/**
+ * Abre el calendario de un día y espera a que la página esté estable. El panel se dibuja en el cliente cuando carga el estado
+ * local y su CSS se inyecta en ese momento: durante un instante pueden verse a la vez la agenda (lista) y la grilla, y entonces
+ * un mismo horario libre aparece dos veces. Se espera a que los controles estén y a que la agenda quede oculta por la hoja de estilos.
+ */
+async function gotoDay(page: Page, date: string) {
+  await page.goto(dayUrl(date));
+  await expect(page.locator('[class*="calendar_controls"]').first()).toBeVisible();
+  await expect(page.locator('[class*="calendar_agendaOnly"]:visible')).toHaveCount(0);
+}
 
 const addMin = (t: string, m: number) => { const [h, mm] = t.split(":").map(Number); const x = h! * 60 + mm! + m; return `${String(Math.floor(x / 60) % 24).padStart(2, "0")}:${String(x % 60).padStart(2, "0")}`; };
 
@@ -19,16 +30,19 @@ async function startable(page: Page, court: string) {
 }
 
 /** Crea una reserva manual desde el calendario (celda libre). Devuelve la hora y el enlace al detalle. */
-async function manual(page: Page, o: { date: string; court: string; name: string; nth?: number }) {
-  await page.goto(dayUrl(o.date));
-  const ok = [...new Set(await startable(page, o.court))];
+async function manual(page: Page, o: { date: string; court: string; name: string; nth?: number; accept?: (time: string, free: string[]) => boolean }) {
+  await gotoDay(page, o.date);
+  const all = [...new Set(await startable(page, o.court))];
+  // `accept` permite exigir una condición extra al horario (p. ej. que haya otro turno libre más tarde).
+  const ok = o.accept ? all.filter((t) => o.accept!(t, all)) : all;
+  expect(ok.length, `sin horarios que cumplan la condición en ${o.court}`).toBeGreaterThan(0);
   // Las celdas libres del calendario son de 30 min, pero un turno solo es válido si cae en la grilla de la cancha
   // (que depende del día: horario de apertura y reservas existentes). Se prueban candidatos hasta que la demo acepte uno;
   // los inválidos deben ser rechazados con un aviso claro (eso también se verifica).
   const first = Math.min((o.nth ?? 0) * 6, ok.length - 1);
   let time = "";
   for (const candidate of [...ok.slice(first), ...ok.slice(0, first)]) {
-    await page.goto(dayUrl(o.date));
+    await gotoDay(page, o.date);
     await page.locator(`a[aria-label="Reservar ${o.court} a las ${candidate}"]:visible`).click();
     await page.locator('input[name="name"]').fill(o.name);
     await page.locator('input[name="phone"]').fill(`DEMO ${Math.floor(1000 + Math.random() * 9000)}`);
@@ -73,7 +87,7 @@ test("reserva manual: se ve en calendario y listado, impide superposición y per
   const date = inDays(10);
   const a = await manual(page, { date, court: "Pádel 1", name: "Cliente Uno Demo" });
   // la celda ya no figura libre y la reserva aparece en el calendario del día
-  await page.goto(dayUrl(date));
+  await gotoDay(page, date);
   await expect(page.locator(`a[aria-label="Reservar Pádel 1 a las ${a.time}"]:visible`)).toHaveCount(0);
   await expect(page.locator("[data-booking-id]", { hasText: "Cliente Uno Demo" })).toHaveCount(1);
   // segunda reserva en el mismo turno: el formulario manual rechaza
@@ -102,10 +116,10 @@ test("reprogramar desde el detalle: mueve el turno, libera el anterior, valida s
   await form.getByRole("button", { name: "Mover reserva" }).click();
   await page.getByRole("button", { name: "Mover reserva" }).last().click();
   await expect(page.getByText(/ya no está disponible|superpon|ocupad/i).first()).toBeVisible();
-  await page.goto(dayUrl(date));
+  await gotoDay(page, date);
   await expect(page.locator(`a[aria-label="Reservar Pádel 2 a las ${a.time}"]:visible`)).toHaveCount(0);
   // a una hora libre: se mueve, el turno viejo queda libre y el nuevo ocupado
-  await page.goto(dayUrl(date));
+  await gotoDay(page, date);
   const freeTimes = await startable(page, "Pádel 2");
   // Destino alineado a la grilla de 90 min: a partir de un turno válido (a.time), los múltiplos de 90 min también lo son.
   // (Una celda libre de 30 min cualquiera puede caer fuera de la grilla, según el día.)
@@ -117,7 +131,7 @@ test("reprogramar desde el detalle: mueve el turno, libera el anterior, valida s
   await f2.getByRole("button", { name: "Mover reserva" }).click();
   await page.getByRole("button", { name: "Mover reserva" }).last().click();
   await expect(page.getByText("Reserva reprogramada.").first()).toBeVisible();
-  await page.goto(dayUrl(date));
+  await gotoDay(page, date);
   await expect(page.locator(`a[aria-label="Reservar Pádel 2 a las ${a.time}"]:visible`)).toHaveCount(1);
   await expect(page.locator(`a[aria-label="Reservar Pádel 2 a las ${target}"]:visible`)).toHaveCount(0);
   await page.reload();
@@ -126,8 +140,8 @@ test("reprogramar desde el detalle: mueve el turno, libera el anterior, valida s
 
 test("reprogramar arrastrando el turno en el calendario diario", async ({ page }) => {
   const date = inDays(20);
-  const a = await manual(page, { date, court: "Pádel 3", name: "Arrastre Demo" });
-  await page.goto(dayUrl(date));
+  const a = await manual(page, { date, court: "Pádel 3", name: "Arrastre Demo", accept: (t, free) => free.includes(addMin(t, 180)) });
+  await gotoDay(page, date);
   const card = page.locator("[data-booking-id]", { hasText: "Arrastre Demo" }).first();
   await expect(card).toBeVisible();
   const freeTimes = await startable(page, "Pádel 3");
@@ -157,7 +171,7 @@ test("arrastrar sobre un turno ocupado no mueve nada", async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 2400 });
   await manual(page, { date, court: "Pádel 1", name: "Origen Demo", nth: 0 });
   await manual(page, { date, court: "Pádel 1", name: "Destino Demo", nth: 1 });
-  await page.goto(dayUrl(date));
+  await gotoDay(page, date);
   const src = page.locator("[data-booking-id]", { hasText: "Origen Demo" }).first();
   const dst = page.locator("[data-booking-id]", { hasText: "Destino Demo" }).first();
   const a = (await src.boundingBox())!, b = (await dst.boundingBox())!;
@@ -181,7 +195,7 @@ test("turnos fijos: crear, ver ocurrencias, detectar conflictos y cancelar la se
   const endsOn = inDays(14 + 21);
   // Primer turno de la grilla de Pádel 4 en esa fecha (turnos de 90 min desde la apertura; la apertura depende del día:
   // 08:00 de lunes a sábado y 09:00 los domingos). En una fecha futura sin reservas la primera celda libre es la apertura.
-  await page.goto(dayUrl(startsOn));
+  await gotoDay(page, startsOn);
   await expect(page.locator("[data-court-id]").first()).toBeVisible();
   const startTime = (await page.locator('a[aria-label^="Reservar Pádel 4 a las"]:visible').first().getAttribute("aria-label"))!.split("a las ")[1]!;
   expect(startTime).toMatch(/^\d{2}:\d{2}$/);
@@ -222,7 +236,7 @@ test("turnos fijos: crear, ver ocurrencias, detectar conflictos y cancelar la se
   await expect(page.locator("tr", { hasText: "Serie Uno Demo" })).toHaveCount(0);
   await page.reload();
   await expect(page.locator("tr", { hasText: "Serie Uno Demo" })).toHaveCount(0);
-  await page.goto(dayUrl(startsOn));
+  await gotoDay(page, startsOn);
   await expect(page.locator(`a[aria-label="Reservar Pádel 4 a las ${startTime}"]:visible`)).toHaveCount(1);
 });
 
@@ -298,9 +312,8 @@ test("horario semanal: cerrar el domingo se refleja en el calendario y en la ofe
   await sched.getByRole("button", { name: "Guardar horario" }).click();
   await expect(page.getByText("Horario guardado.").first()).toBeVisible();
   // próximo domingo
-  const d = new Date(); d.setUTCDate(d.getUTCDate() + ((7 - d.getUTCDay()) % 7 || 7));
-  const sunday = d.toISOString().slice(0, 10);
-  await page.goto(dayUrl(sunday));
+  const sunday = nextSunday();
+  await gotoDay(page, sunday);
   await expect(page.locator('a[aria-label^="Reservar Pádel 4 a las"]:visible')).toHaveCount(0);
   await expect(page.locator('a[aria-label^="Reservar Pádel 1 a las"]:visible').first()).toBeVisible();
   await page.reload();
@@ -315,7 +328,7 @@ test("feriado: cerrar un día quita los horarios del calendario y de la oferta p
   await card.locator('input[name="reason"]').fill("Cierre de prueba E2E");
   await card.getByRole("button", { name: "Registrar" }).click();
   await expect(page.getByText("Cierre de prueba E2E").first()).toBeVisible();
-  await page.goto(dayUrl(date));
+  await gotoDay(page, date);
   await expect(page.locator('a[aria-label^="Reservar"]:visible')).toHaveCount(0);
   await page.goto("/demo/complejo");
   await page.getByRole("radiogroup", { name: "Fecha" }).getByRole("radio").nth(6).click();
@@ -357,7 +370,7 @@ test("cobrar el saldo deja la reserva totalmente pagada", async ({ page }) => {
 test("notas del cliente: se guardan, persisten y se ven al recargar", async ({ page }) => {
   await page.goto(`${P}/clientes`);
   await page.locator('a[href^="/demo/panel/clientes/"]').first().click();
-  const notes = `Prefiere turno noche ${Date.now()}`;
+  const notes = `Prefiere turno noche ${nowMs()}`;
   await page.locator('textarea[name="notes"]').fill(notes);
   await page.getByRole("button", { name: "Guardar observaciones" }).click();
   await expect(page.getByText("Observaciones guardadas.").first()).toBeVisible();
@@ -372,7 +385,7 @@ test("notas del cliente: se guardan, persisten y se ven al recargar", async ({ p
 test("cancelar una reserva la marca cancelada, libera el turno y se refleja en el calendario", async ({ page }) => {
   const date = inDays(17);
   const a = await manual(page, { date, court: "Pádel 3", name: "Cancelar Demo" });
-  await page.goto(dayUrl(date));
+  await gotoDay(page, date);
   await expect(page.locator(`a[aria-label="Reservar Pádel 3 a las ${a.time}"]:visible`)).toHaveCount(0);
   await page.goto(a.href);
   const cancel = page.getByRole("button", { name: "Cancelar reserva" });
@@ -381,7 +394,7 @@ test("cancelar una reserva la marca cancelada, libera el turno y se refleja en e
   await page.getByRole("button", { name: "Sí, cancelar" }).click();
   await expect(page.getByText(/Reserva cancelada/).first()).toBeVisible();
   await expect(page.locator("main :visible").getByText("Cancelada", { exact: true }).first()).toBeVisible();
-  await page.goto(dayUrl(date));
+  await gotoDay(page, date);
   await expect(page.locator(`a[aria-label="Reservar Pádel 3 a las ${a.time}"]:visible`)).toHaveCount(1);
   await page.reload();
   await expect(page.locator(`a[aria-label="Reservar Pádel 3 a las ${a.time}"]:visible`)).toHaveCount(1);

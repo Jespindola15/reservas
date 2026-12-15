@@ -54,3 +54,26 @@ Cuando cambie en el producto real…
 - **Nuevos módulos de `@/modules`** que se quieran reutilizar: solo si son puros; agregarlos a `DEMO_ALLOWED_MODULES` en `eslint.config.mjs` **y** verificar `isolation.test.ts` + auditoría de bundles.
 - Nunca importar `@/lib/*`, Prisma, Better Auth, `next/headers` ni Server Actions desde la demo. No agregar enlaces de la demo a producción sin autorización.
 - Diferencias conocidas aceptadas (documentadas en los informes de paridad): `Estadísticas → cobrado` del producto real suma todas las monedas (la demo es mono-moneda); «Visitas al perfil público».
+
+## 8. Guía interactiva (recorrido comercial y ayuda por apartado)
+Solo frontend, dentro de `/demo`. Sin red, Server Actions, variables de entorno ni dependencias nuevas.
+- **Lógica pura** en `src/demo/guide/`: `types.ts`, `state.ts` (estado validado con Zod, transiciones puras), `tours.ts` (12 etapas del recorrido principal + 15 guías por apartado, todo hardcodeado), `slots.ts` (elige un turno libre que respeta la grilla real de la cancha), `contact.ts` (destino del botón comercial).
+- **Interfaz** en `src/app/demo/_guide/`: `GuideProvider` (motor: navegación y avance), `GuideOverlay` (resaltado, tarjeta flotante en escritorio y hoja inferior en móvil, pantalla final), `GuideMenu` («Guía interactiva» y «?» en la barra), `WelcomePaths` (bienvenida).
+- **Persistencia:** clave `turnup-demo:guide:v1` (estado, paso, etapas completadas, exploración libre, códigos de reservas usados). Al colgar del prefijo `turnup-demo:`, el **reinicio completo de la demo la borra**; «Reiniciar progreso de la guía» borra solo esta clave y no toca reservas ni cambios.
+- **Robustez:** los pasos de acción (`done`) avanzan únicamente cuando el **estado real** de la demo muestra el resultado (reserva creada, transferencia informada, pago verificado, saldo cobrado, descarga). No se usan temporizadores ni fechas u horarios fijos. Los elementos se anclan con `data-tour="…"` (identificadores estables); un paso sin elemento visible muestra la tarjeta centrada. Un paso bloqueado (`blocked`) explica el motivo, ofrece una alternativa (`alternative`) y siempre puede omitirse.
+- **Agregar una pantalla o un paso:** sumar el ancla `data-tour` al elemento, el paso en `tours.ts` y, si avanza por un resultado, su predicado `done` sobre `GuideCtx` (con test en `tests/demo/guide.test.ts`).
+- **Contacto comercial:** `COMMERCIAL_CONTACT_URL` en `contact.ts` es `null` porque no hay un canal oficial verificado en el repositorio; mientras tanto el botón final lleva a `/para-complejos`. Para activar un canal, reemplazar el valor por su URL.
+- Pruebas: `tests/demo/guide.test.ts` (unitarias) y `tests/demo-e2e/guia.spec.ts` (E2E, escritorio y móvil).
+
+## 9. Pruebas E2E independientes del día y la hora
+
+Las pruebas de `tests/demo-e2e` calculan sus fechas en la zona de la demo (`America/Argentina/Buenos_Aires`) con `tests/demo-e2e/clock.ts`
+(no en UTC: pasadas las 21:00 de Argentina el día UTC ya es el siguiente). Para verificarlas en cualquier día y hora se puede fijar el instante:
+
+```bash
+DEMO_E2E_NOW=2026-12-18T06:00:00-03:00 npm run test:demo:e2e
+```
+
+Sin la variable se usa el reloj real. Los helpers esperan a que el calendario esté estable (el panel se dibuja en el cliente y su CSS se inyecta
+en ese momento) antes de buscar horarios libres, y las pruebas que necesitan un segundo turno libre posterior lo piden explícitamente al elegir el horario.
+La suite de coexistencia necesita PostgreSQL de pruebas con `log_statement=all` y `DEMO_PG_LOG` (por defecto `/tmp/pg-e5/log`).

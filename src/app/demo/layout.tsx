@@ -1,4 +1,6 @@
 import type { Metadata } from "next";
+import { GuideOverlay } from "./_guide/GuideOverlay";
+import { GuideProvider } from "./_guide/GuideProvider";
 import { DemoProvider } from "./_state/DemoProvider";
 
 export const metadata: Metadata = {
@@ -9,5 +11,5 @@ export const metadata: Metadata = {
 
 /** Todo /demo es 100% local: nada de sesión, base de datos ni peticiones al servidor de la aplicación. */
 export default function DemoLayout({ children }: { children: React.ReactNode }) {
-  return <DemoProvider>{children}</DemoProvider>;
+  return <DemoProvider><GuideProvider>{children}<GuideOverlay /></GuideProvider></DemoProvider>;
 }

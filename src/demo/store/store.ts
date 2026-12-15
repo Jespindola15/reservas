@@ -281,7 +281,7 @@ export class DemoStore {
   }
 }
 
-function safeLocalStorage(): StorageLike | null {
+export function safeLocalStorage(): StorageLike | null {
   // Único punto de acceso a localStorage de toda la demo: el resto usa este almacén, que aísla las claves.
   /* eslint-disable no-restricted-properties */
   try { return typeof window !== "undefined" && window.localStorage ? window.localStorage : null; } catch { return null; }

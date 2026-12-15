@@ -101,7 +101,7 @@ export function BookingFlow() {
   const dep = (price: number | null) => (price === null || !needsTransfer ? null : amountDueFor(price, view.paymentSettings.depositType, view.paymentSettings.depositValue));
   return (
     <div className={styles.layout} data-testid="booking-flow">
-      <section className={styles.stepBox} aria-labelledby="paso1">
+      <section className={styles.stepBox} aria-labelledby="paso1" data-tour="pub-date">
         <h2 id="paso1"><span className={styles.step}>1</span> Elegí el día</h2>
         <div className={styles.calendarStrip} role="radiogroup" aria-label="Fecha">
           {pills.map((d) => {
@@ -119,7 +119,7 @@ export function BookingFlow() {
         </label>
       </section>
 
-      <section className={styles.stepBox} aria-labelledby="paso2">
+      <section className={styles.stepBox} aria-labelledby="paso2" data-tour="pub-court">
         <h2 id="paso2"><span className={styles.step}>2</span> Cancha y duración</h2>
         {sports.length > 1 ? (
           <div className={styles.chips} role="radiogroup" aria-label="Deporte">
@@ -143,7 +143,7 @@ export function BookingFlow() {
         ) : <p className={ui.faint} style={{ margin: 0 }}>Turnos de {duration} min</p>}
       </section>
 
-      <section aria-labelledby="paso3" className={styles.stepBox}>
+      <section aria-labelledby="paso3" className={styles.stepBox} data-tour="pub-slots">
         <h2 id="paso3" className={styles.sectionTitle}><span className={styles.step}>3</span> Elegí el horario</h2>
         {dayCourts.length === 0 ? <p className={ui.empty}>No hay canchas con turnos de {duration} min para ese filtro.</p> : courtId === "ALL" ? (() => {
           const byTime = new Map<string, { slot: PublicSlot; court: DemoCourt; free: number }>();
@@ -199,7 +199,7 @@ export function BookingFlow() {
       </section>
 
       {selection ? (
-        <section className={`${ui.card} ${styles.checkout}`} id="datos" aria-labelledby="paso4">
+        <section className={`${ui.card} ${styles.checkout}`} id="datos" aria-labelledby="paso4" data-tour="pub-checkout">
           <h2 id="paso4"><span className={styles.step}>4</span> Resumen y confirmación</h2>
           <dl className={styles.summaryList} aria-label="Resumen de la reserva">
             <dt>Complejo</dt><dd>{t.name}</dd>

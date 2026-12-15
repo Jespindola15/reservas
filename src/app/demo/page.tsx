@@ -1,6 +1,7 @@
 import Link from "@/components/Link";
 import { Wordmark } from "@/components/Brand";
 import { Icon } from "@/components/shell/icons";
+import { WelcomePaths } from "./_guide/WelcomePaths";
 import { DemoBar } from "./_ui/DemoBar";
 import { PHOTOS } from "./_public/photos";
 import w from "./_ui/welcome.module.css";
@@ -27,6 +28,8 @@ export default function DemoHome() {
               <span className={w.sportPill}><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden><ellipse cx="10" cy="9" rx="6" ry="7" transform="rotate(-25 10 9)" /><path d="m14 15 6 6" strokeLinecap="round" /><circle cx="7.5" cy="7.5" r=".6" fill="currentColor" /><circle cx="10.5" cy="9.5" r=".6" fill="currentColor" /><circle cx="8" cy="11" r=".6" fill="currentColor" /></svg>Pádel</span>
               <span className={w.sportPill}><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden><circle cx="12" cy="12" r="9" /><path d="m12 8 3.2 2.3-1.2 3.7h-4l-1.2-3.7Z" /><path d="M12 8V3.5M15.2 10.3l4-1.4M14 14l2.6 3.4M10 14l-2.6 3.4M8.8 10.3l-4-1.4" /></svg>Fútbol 5 y 7</span>
             </div>
+            <WelcomePaths />
+            <p className={w.note}>O ingresá directamente:</p>
             <div className={w.cards}>
               <Link href="/demo/panel" className={w.card} data-testid="enter-admin">
                 {/* eslint-disable-next-line @next/next/no-img-element */}

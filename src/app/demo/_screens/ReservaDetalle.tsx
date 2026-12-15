@@ -75,7 +75,7 @@ export function ReservaDetalle({ id }: { id: string }) {
 
       <div className={styles.columns}>
         <div className={ui.stack}>
-          <section className={ui.card} aria-labelledby="turno">
+          <section className={ui.card} aria-labelledby="turno" data-tour="booking-money">
             <div className={ui.cardHeader}><h2 id="turno">Turno</h2></div>
             <dl className={styles.dl}>
               <dt>Cancha</dt><dd>{court?.name}</dd>
@@ -173,7 +173,7 @@ export function ReservaDetalle({ id }: { id: string }) {
               </ul>
             ) : <p className={ui.muted}>Todavía no se registraron pagos.</p>}
             {canSettle(money) ? (
-              <div className={styles.settle}>
+              <div className={styles.settle} data-tour="settle">
                 <p className={ui.muted}>Saldo pendiente: <strong>{fm(money.due)}</strong>. Cuando lo paguen en el complejo, registralo con un toque.</p>
                 <SettleButton due={money.due!} currency={b.currency} customerName={b.customerName} onSettle={async (method, exp) => { const r = await run((ov, v, c) => settleBalance(ov, v, c, b.id, method, exp), "Saldo registrado: la reserva quedó totalmente pagada."); return r.ok ? null : r.error; }} />
               </div>

@@ -2,7 +2,7 @@
 .bar, .frame, .hero { --demo-bar-h: 38px; }
 
 .bar {
-  position: fixed; inset: 0 0 auto 0; z-index: 55; height: var(--demo-bar-h); display: flex; align-items: center; gap: var(--sp-2);
+  position: fixed; inset: 0 0 auto 0; z-index: 62; height: var(--demo-bar-h); display: flex; align-items: center; gap: var(--sp-2);
   padding: 0 var(--sp-3); background: #1a2300; border-bottom: 1px solid rgb(160 248 2 / 35%); color: var(--text); font-size: var(--fs-sm);
 }
 .barTag { display: inline-flex; align-items: center; gap: 6px; font-weight: 750; letter-spacing: 0.04em; color: var(--lime); white-space: nowrap; font-size: var(--fs-xs); }

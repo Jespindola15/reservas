@@ -38,7 +38,7 @@ export function Clientes() {
         <button className={ui.button}>Buscar</button>
         {sp.q || sp.filtro !== "all" ? <button type="button" className={`${ui.button} ${ui.buttonGhost}`} onClick={() => { setQ({ q: null, filtro: null, page: null }); setText(null); }}>Limpiar</button> : null}
       </form>
-      <section className={ui.card}>
+      <section className={ui.card} data-tour="clients-list">
         <div className={ui.cardHeader}><h2>{data.total} {data.total === 1 ? "cliente" : "clientes"}</h2><span className={ui.muted}>Datos ficticios de demostración</span></div>
         {data.rows.length === 0 ? (
           <p className={ui.empty}>{sp.q || sp.filtro !== "all" ? "No encontramos clientes con esa búsqueda." : "Todavía no hay clientes: se crean solos al registrar reservas."}</p>

@@ -42,7 +42,7 @@ export default function DemoConfiguracionPage() {
           <p className={ui.muted}>Lo que se ajusta de vez en cuando. El trabajo del día está en Inicio, Calendario y Reservas.</p>
         </div>
       </header>
-      <div className={ui.stack}>
+      <div className={ui.stack} data-tour="config-grid">
         {SECTIONS.map((s) => (
           <section key={s.title} aria-labelledby={`cfg-${s.title}`}>
             <h2 id={`cfg-${s.title}`} className={styles.groupTitle}>{s.title}</h2>

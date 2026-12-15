@@ -59,7 +59,7 @@ export function Transferencias() {
         <ExportDialog view={view} now={now} kind="transferencias" />
       </header>
       <p className={`${ui.alert} ${ui.alertInfo}`} role="note">Demostración: las transferencias son simuladas, no hay ninguna cuenta bancaria real.</p>
-      <nav className={styles.tabs} aria-label="Estado">
+      <nav className={styles.tabs} aria-label="Estado" data-tour="transfer-tabs">
         {TABS.map((t) => {
           const count = t.key === "todas" ? null : counts[t.key];
           return (

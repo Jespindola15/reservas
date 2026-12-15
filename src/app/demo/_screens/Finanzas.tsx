@@ -79,7 +79,7 @@ export function Finanzas() {
       </form>
       {period.error ? <p className={`${ui.alert} ${ui.alertWarn}`}>{period.error}</p> : null}
 
-      <section className={`${ui.card} ${styles.section}`} aria-labelledby="actividad" data-testid="fin-actividad">
+      <section className={`${ui.card} ${styles.section}`} aria-labelledby="actividad" data-testid="fin-actividad" data-tour="fin-activity">
         <div className={ui.cardHeader}>
           <div>
             <h2 id="actividad">Actividad según fecha del turno</h2>
@@ -148,7 +148,7 @@ export function Finanzas() {
         ) : null}
       </section>
 
-      <section className={`${ui.card} ${styles.section}`} aria-labelledby="cobros" data-testid="fin-cobros">
+      <section className={`${ui.card} ${styles.section}`} aria-labelledby="cobros" data-testid="fin-cobros" data-tour="fin-cash">
         <div className={ui.cardHeader}>
           <div>
             <h2 id="cobros">Cobros según fecha de pago</h2>
@@ -171,7 +171,7 @@ export function Finanzas() {
         ) : null}
 
         <div className={ui.stack} style={{ marginTop: "var(--sp-4)" }}>
-          <section aria-labelledby="mov">
+          <section aria-labelledby="mov" data-tour="fin-movements">
             <h3 id="mov">Movimientos</h3>
             {f.items.length === 0 ? (
               <div className={ui.empty}><Icon name="finance" size={28} /><span>No hay cobros registrados en este período.</span></div>

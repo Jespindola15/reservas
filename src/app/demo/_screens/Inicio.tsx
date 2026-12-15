@@ -61,7 +61,7 @@ export function Inicio() {
           </Link>
         ) : null}
 
-        <section className={styles.tiles3} aria-label="Turnos de hoy">
+        <section className={styles.tiles3} aria-label="Turnos de hoy" data-tour="dash-kpis">
           <Link href={`${BASE}/calendario`} className={ui.statTile}>
             <span className={ui.statLabel}>Turnos de hoy</span>
             <span className={ui.statValue}>{d.totals.today}</span>
@@ -79,7 +79,7 @@ export function Inicio() {
           </Link>
         </section>
 
-        <section aria-labelledby="plata" className={ui.card}>
+        <section aria-labelledby="plata" className={ui.card} data-tour="dash-money">
           <div className={ui.cardHeader}>
             <h2 id="plata">Plata de hoy</h2>
             <Link href={`${BASE}/finanzas`} className={`${ui.button} ${ui.buttonGhost} ${ui.buttonSmall}`}>Ver en Finanzas<Icon name="chevron" size={16} /></Link>

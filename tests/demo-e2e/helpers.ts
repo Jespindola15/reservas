@@ -1,4 +1,5 @@
 import { expect, type Page } from "@playwright/test";
+import { installClock } from "./clock";
 
 export const KEY = "turnup-demo:v1";
 export const P = "/demo/panel";
@@ -15,6 +16,7 @@ export const foreign = (reqs: string[]) =>
 export const apiCalls = (reqs: string[]) => reqs.filter((r) => /\/api\//.test(r));
 
 export async function fresh(page: Page) {
+  await installClock(page);
   await page.goto("/demo");
   await page.evaluate(() => Object.keys(localStorage).filter((k) => k.startsWith("turnup-demo:")).forEach((k) => localStorage.removeItem(k)));
   await page.reload();

@@ -29,7 +29,7 @@ export function Complejo() {
 
   return (
     <>
-      <section className={styles.cover} aria-label={`Presentación de ${t.name}`}>
+      <section className={styles.cover} aria-label={`Presentación de ${t.name}`} data-tour="pub-header">
         {/* eslint-disable-next-line @next/next/no-img-element */}
         <img className={styles.coverImg} src={cover.src} alt={cover.alt} width={cover.w} height={cover.h} fetchPriority="high" />
         <div className={styles.coverInner}>

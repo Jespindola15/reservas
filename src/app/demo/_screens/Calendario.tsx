@@ -68,7 +68,7 @@ export function Calendario() {
 
   return (
     <>
-      <header className={styles.head}>
+      <header className={styles.head} data-tour="cal-head">
         <div className={styles.titleRow}>
           <div><p className={ui.eyebrow}>Calendario</p><h1>{title.charAt(0).toUpperCase() + title.slice(1)}</h1></div>
           <div className={styles.headActions}>
@@ -95,7 +95,7 @@ export function Calendario() {
       </header>
 
       {nueva ? (
-        <section className={`${ui.card} ${styles.manual}`} aria-labelledby="manual">
+        <section className={`${ui.card} ${styles.manual}`} aria-labelledby="manual" data-tour="manual-form">
           <div className={ui.cardHeader}><h2 id="manual">Nueva reserva manual</h2><Link href={qs({ nueva: undefined, time: undefined, cliente: undefined })} className={ui.iconButton} aria-label="Cerrar"><Icon name="close" /></Link></div>
           <ManualForm view={view} date={q.get("date") && q.get("nueva") ? (q.get("date") as string) : date} time={q.get("time") ?? undefined} courtId={q.get("court") ?? undefined} customerId={q.get("cliente") ?? undefined} courts={allCourts} closeHref={qs({ nueva: undefined, time: undefined, cliente: undefined })} />
         </section>

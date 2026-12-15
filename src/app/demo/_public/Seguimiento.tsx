@@ -117,7 +117,7 @@ export function Seguimiento({ code }: { code: string }) {
 
   if (t.transfer && t.amountDue && t.status === "PENDING") {
     return (
-      <section className={`${ui.card} ${styles.transferScreen}`} aria-labelledby="t" data-testid="tracking-transfer">
+      <section className={`${ui.card} ${styles.transferScreen}`} aria-labelledby="t" data-testid="tracking-transfer" data-tour="tracking-transfer">
         <p className={ui.eyebrow}>{view.tenant.name}</p>
         <h1 id="t">{t.paymentStatus === "TRANSFER_REPORTED" ? "Estamos esperando que el complejo verifique tu pago" : "Completá la transferencia"}</h1>
         <p className={`${ui.alert} ${ui.alertWarn}`} role="note"><strong>{SIMULATED_WARNING}</strong> Todos los datos de cobro de esta pantalla son ficticios.</p>
@@ -144,7 +144,7 @@ export function Seguimiento({ code }: { code: string }) {
   }
 
   return (
-    <section className={ui.card} aria-labelledby="t" data-testid="tracking">
+    <section className={ui.card} aria-labelledby="t" data-testid="tracking" data-tour="tracking">
       <p className={ui.eyebrow}>{view.tenant.name}</p>
       <h1 id="t">Hola, {t.firstName}</h1>
       <div className={ui.spread} style={{ margin: "0.75rem 0 1rem" }}>
