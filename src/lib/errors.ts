@@ -29,6 +29,8 @@ export const ERROR_CATALOG = {
   BOOKING_CLOSED: { status: 409, message: "La reserva ya está cerrada (cancelada, rechazada o vencida)." },
   COURT_HAS_HISTORY: { status: 409, message: "La cancha tiene reservas registradas: no se puede eliminar, solo desactivar." },
   IMAGE_INVALID: { status: 422, message: "La imagen debe ser JPG, PNG o WebP de hasta 1,5 MB." },
+  RECEIPT_INVALID: { status: 422, message: "El comprobante debe ser una imagen JPG, PNG o WebP (hasta 4 MB) o un PDF de hasta 1,5 MB." },
+  RECEIPT_NOT_ALLOWED: { status: 409, message: "Ya no se puede adjuntar un comprobante: la reserva está cerrada o el pago ya fue verificado." },
   LIMIT_REACHED: { status: 422, message: "Se alcanzó el máximo permitido para este elemento." },
   INVALID_LINK: { status: 404, message: "El enlace no es válido o la reserva no existe." },
   CANCELLATION_WINDOW_CLOSED: { status: 409, message: "Ya no se puede cancelar online. Comunicate con el complejo." },
