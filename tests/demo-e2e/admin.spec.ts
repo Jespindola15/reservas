@@ -13,8 +13,9 @@ const dayUrl = (date: string) => `${P}/calendario?view=day&date=${date}`;
  */
 async function gotoDay(page: Page, date: string) {
   await page.goto(dayUrl(date));
-  await expect(page.locator('[class*="calendar_controls"]').first()).toBeVisible();
-  await expect(page.locator('[class*="calendar_agendaOnly"]:visible')).toHaveCount(0);
+  // Sin depender del nombre de las clases CSS (cambia según el empaquetador: webpack o Turbopack).
+  await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
+  await expect(page.locator('[class*="agendaOnly"]:visible')).toHaveCount(0);
 }
 
 const addMin = (t: string, m: number) => { const [h, mm] = t.split(":").map(Number); const x = h! * 60 + mm! + m; return `${String(Math.floor(x / 60) % 24).padStart(2, "0")}:${String(x % 60).padStart(2, "0")}`; };
