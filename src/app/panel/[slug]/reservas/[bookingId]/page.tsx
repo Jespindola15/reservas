@@ -14,7 +14,7 @@ import { WhatsAppButton } from "@/components/whatsapp/WhatsAppButton";
 import { SuccessNotice } from "@/components/whatsapp/SuccessNotice";
 import { SettleBalance } from "@/components/payments/SettleBalance";
 import { TransferDecision } from "@/components/payments/TransferDecision";
-import { hasTransferFlow, transferReviewActions, transferReviewHint, transferReviewKey, TRANSFER_REVIEW_LABEL } from "@/modules/booking/transfer-review";
+import { hasTransferFlow, transferIsOpen, transferReviewActions, transferReviewHint, transferReviewKey, TRANSFER_REVIEW_LABEL } from "@/modules/booking/transfer-review";
 import { INCIDENT_LABEL, readTransferSnapshot } from "@/modules/payments/transfers";
 import { confirmTransferAction, rejectTransferAction } from "../../transferencias/actions";
 import { BookingStates } from "@/components/status/BookingStates";
@@ -89,7 +89,7 @@ export default async function BookingDetailPage({ params, searchParams }: { para
   const tKey = transferReviewKey(b, now);
   const tActions = transferReviewActions(tKey, canVerify);
   const snap = readTransferSnapshot(b.transferSnapshot);
-  const transferOpen = tKey === "AWAITING" || tKey === "REPORTED";
+  const transferOpen = transferIsOpen(b, now);
   const hidden = (
     <>
       <input type="hidden" name="bookingId" value={b.id} />
