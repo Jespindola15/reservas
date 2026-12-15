@@ -77,3 +77,11 @@ DEMO_E2E_NOW=2026-12-18T06:00:00-03:00 npm run test:demo:e2e
 Sin la variable se usa el reloj real. Los helpers esperan a que el calendario esté estable (el panel se dibuja en el cliente y su CSS se inyecta
 en ese momento) antes de buscar horarios libres, y las pruebas que necesitan un segundo turno libre posterior lo piden explícitamente al elegir el horario.
 La suite de coexistencia necesita PostgreSQL de pruebas con `log_statement=all` y `DEMO_PG_LOG` (por defecto `/tmp/pg-e5/log`).
+
+## Verificar la transferencia desde la reserva (producto real y demo)
+
+- **Una sola acción.** En el detalle de la reserva hay una sección «Pago por transferencia» con la seña requerida, el titular, el n.º de operación, el comprobante (si el jugador lo adjuntó) y el botón «Confirmar pago de $X y reserva» (verifica el pago **y** confirma el turno en una operación). «El importe es otro…» y «Rechazar» están en la misma sección. Quien no tiene el permiso `payments.verify` (personal) ve la información pero no las acciones.
+- **Comprobante opcional.** El jugador puede adjuntar una imagen o un PDF al informar la transferencia (o después, mientras espera la verificación). Un comprobante **no acredita el pago**: la verificación sigue siendo manual. Producto real: se guarda en una tabla privada con aislamiento por complejo (límite 2 MB, imágenes convertidas a WebP sin metadatos, PDF ≤ 1,5 MB) y se sirve solo a quien tiene `payments.read`, con `Cache-Control: private, no-store`. Demo: es una imagen elegida por el visitante (reducida) o un «comprobante de ejemplo» ficticio, y vive únicamente en `localStorage`; nunca sale del navegador.
+- **Navegación de ida y vuelta.** `Transferencias` sigue siendo el centro de trabajo (cola, filtros, exportación). Cada tarjeta tiene «Abrir reserva» y el detalle de la reserva enlaza a `Transferencias?reserva=<id>`.
+- **Recorrido guiado.** Las etapas `tr-1` y `tr-2` ahora transcurren en el detalle de la reserva (`data-tour="booking-transfer"`).
+- **Migración (producto real).** `prisma/migrations/20261217000000_booking_receipts` crea la tabla `booking_receipts`. Está en el repositorio pero **no se aplica en producción** hasta que se autorice.
