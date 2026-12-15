@@ -34,6 +34,13 @@ export function hasTransferFlow(b: { paymentStatus: string | null }): boolean {
   return b.paymentStatus === "AWAITING_TRANSFER" || b.paymentStatus === "TRANSFER_REPORTED" || b.paymentStatus === "VERIFIED";
 }
 
+/** La reserva espera una verificación de transferencia (solo si se cobra por transferencia). */
+export function transferIsOpen(b: TransferReviewInput, now: Date): boolean {
+  if (!hasTransferFlow(b)) return false;
+  const k = transferReviewKey(b, now);
+  return k === "AWAITING" || k === "REPORTED";
+}
+
 export function transferReviewKey(b: TransferReviewInput, now: Date): TransferReviewKey {
   if (b.status === "REJECTED") return "REJECTED";
   if (b.status === "CANCELLED") return "CANCELLED";
