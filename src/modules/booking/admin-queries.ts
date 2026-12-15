@@ -134,6 +134,14 @@ export async function getBookingDetail(ctx: TenantContext, bookingId: string) {
         cancelReason: true,
         expiredAt: true,
         customerId: true,
+        transferReference: true,
+        transferPayerName: true,
+        transferReportedAt: true,
+        transferSnapshot: true,
+        paymentVerifiedAt: true,
+        paymentVerifiedBy: true,
+        paymentReceivedAmount: true,
+        paymentReference: true,
         customer: { select: { id: true, name: true, phone: true, email: true, _count: { select: { bookings: true } } } },
         seriesId: true,
         series: { select: { id: true, weekday: true, startMinute: true, endsOn: true, status: true } },
@@ -150,8 +158,19 @@ export async function getBookingDetail(ctx: TenantContext, bookingId: string) {
       ? await tx.user.findMany({ where: { id: { in: actorIds } }, select: { id: true, name: true } })
       : [];
     const names = new Map(actors.map((a) => [a.id, a.name]));
+    // Transferencia: comprobante (solo metadatos, nunca los bytes), incidencias de la reserva y quién verificó.
+    const receipt = await tx.bookingReceipt.findFirst({ where: { tenantId: ctx.tenantId, bookingId: booking.id }, select: { id: true, contentType: true, sizeBytes: true, fileName: true, uploadedAt: true } });
+    const incidents = await tx.paymentIncident.findMany({
+      where: { tenantId: ctx.tenantId, bookingId: booking.id },
+      orderBy: { createdAt: "desc" },
+      select: { id: true, kind: true, status: true, amount: true, notes: true, resolution: true, createdAt: true },
+    });
+    const verifier = booking.paymentVerifiedBy ? await tx.user.findFirst({ where: { id: booking.paymentVerifiedBy }, select: { name: true } }) : null;
     return {
       booking,
+      receipt,
+      incidents,
+      verifiedByName: verifier?.name ?? null,
       history: history.map((h) => ({ ...h, actorName: h.actorUserId ? (names.get(h.actorUserId) ?? "Usuario") : null })),
     };
   });

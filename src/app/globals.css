@@ -95,3 +95,9 @@ input[type="date"], input[type="time"] { color-scheme: dark; }
 /* Mapas (Leaflet + OpenStreetMap): tipografía de TURNUP; la atribución queda siempre visible. */
 .leaflet-container { font: inherit; background: var(--surface-2); }
 .leaflet-control-attribution { font-size: 11px; }
+
+/* Pantallas táctiles: los enlaces dentro de tablas y listas (nombres de jugadores, fechas) y el logo
+   tienen un área de toque cómoda (≥ 40 px) sin cambiar su aspecto. */
+@media (pointer: coarse) {
+  td > a, li > a:not([class]) { display: inline-flex; align-items: center; min-height: 40px; }
+}

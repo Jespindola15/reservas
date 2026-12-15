@@ -310,6 +310,7 @@ model Tenant {
   notifications        Notification[]
   auditLogs            AuditLog[]
   payments             BookingPayment[]
+  receipts             BookingReceipt[]
   series               BookingSeries[]
   assets               TenantAsset[]
   subscriptionPayments SubscriptionPayment[]
@@ -554,6 +555,7 @@ model Booking {
   allocation CourtAllocation?
   series     BookingSeries?   @relation(fields: [tenantId, seriesId], references: [tenantId, id])
   payments   BookingPayment[]
+  receipt    BookingReceipt?
   player     User?            @relation("PlayerBookings", fields: [playerUserId], references: [id], onDelete: SetNull)
   incidents  PaymentIncident[]
   review     Review?
@@ -595,6 +597,30 @@ model BookingPayment {
   @@index([tenantId, paidAt])
   @@index([bookingId])
   @@map("booking_payments")
+}
+
+/// Comprobante OPCIONAL que adjunta el jugador al informar su transferencia (imagen o PDF).
+/// Es solo un dato para que el complejo verifique: adjuntarlo NO acredita el pago. Un comprobante por
+/// reserva; los bytes quedan en la base, privados por complejo (RLS) y se sirven solo al equipo autorizado.
+model BookingReceipt {
+  id           String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  tenantId     String   @map("tenant_id") @db.Uuid
+  bookingId    String   @map("booking_id") @db.Uuid
+  contentType  String   @map("content_type")
+  sizeBytes    Int      @map("size_bytes")
+  /// Bytes del archivo cuando se guardan en la base (por defecto). Null si están en el bucket PRIVADO de comprobantes.
+  data         Bytes?
+  /// Clave del objeto en el bucket privado de comprobantes (RECEIPT_S3_BUCKET). Exactamente uno de data / storageKey.
+  storageKey   String?  @map("storage_key")
+  /// Nombre original del archivo (solo informativo, saneado).
+  fileName     String?  @map("file_name")
+  uploadedAt   DateTime @default(now()) @map("uploaded_at") @db.Timestamptz(3)
+
+  tenant  Tenant  @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  booking Booking @relation(fields: [tenantId, bookingId], references: [tenantId, id], onDelete: Cascade)
+
+  @@unique([tenantId, bookingId])
+  @@map("booking_receipts")
 }
 
 /// Reserva fija semanal (mismo día, hora y cancha) entre dos fechas.

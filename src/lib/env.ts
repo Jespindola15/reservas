@@ -58,6 +58,12 @@ const schema = z
     IMAGE_STORAGE: z.enum(["database", "object"]).default("database"),
     /** Solo desarrollo/pruebas: permite guardar imágenes nuevas en PostgreSQL en producción. Nunca en el sitio real. */
     ALLOW_DB_IMAGES: z.enum(["true", "false"]).default("false"),
+    /**
+     * Bucket PRIVADO (sin lectura pública) para los comprobantes de transferencia, en el mismo proyecto de
+     * almacenamiento y con las mismas credenciales S3. Opcional: si está vacío, los comprobantes (≤ 2 MB) se
+     * guardan en PostgreSQL. Requiere IMAGE_STORAGE=object. NUNCA debe ser el bucket público del catálogo.
+     */
+    RECEIPT_S3_BUCKET: z.string().default(""),
     S3_ENDPOINT: z.string().default(""),
     S3_BUCKET: z.string().default(""),
     S3_REGION: z.string().default("auto"),
@@ -75,6 +81,12 @@ const schema = z
   .superRefine((env, ctx) => {
     if (env.IMAGE_STORAGE === "object" && !(env.S3_ENDPOINT && env.S3_BUCKET && env.S3_ACCESS_KEY_ID && env.S3_SECRET_ACCESS_KEY)) {
       ctx.addIssue({ code: "custom", path: ["S3_ENDPOINT"], message: "IMAGE_STORAGE=object requiere S3_ENDPOINT, S3_BUCKET y credenciales" });
+    }
+    if (env.RECEIPT_S3_BUCKET && env.IMAGE_STORAGE !== "object") {
+      ctx.addIssue({ code: "custom", path: ["RECEIPT_S3_BUCKET"], message: "RECEIPT_S3_BUCKET requiere IMAGE_STORAGE=object" });
+    }
+    if (env.RECEIPT_S3_BUCKET && env.RECEIPT_S3_BUCKET === env.S3_BUCKET) {
+      ctx.addIssue({ code: "custom", path: ["RECEIPT_S3_BUCKET"], message: "RECEIPT_S3_BUCKET debe ser un bucket distinto (privado) del de las imágenes públicas" });
     }
     if (env.NODE_ENV !== "production") return;
     // Durante `next build` no se exigen los controles de producción: se aplican al arrancar el servidor.

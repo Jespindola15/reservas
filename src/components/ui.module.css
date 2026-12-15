@@ -11,7 +11,7 @@
 .topbar { position: sticky; top: 0; z-index: 30; background: rgb(9 9 11 / 88%); backdrop-filter: saturate(140%) blur(12px); border-bottom: 1px solid var(--border); }
 .topbarInner { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-4); min-height: var(--topbar-h); }
 .nav { display: flex; gap: var(--sp-2); align-items: center; flex-wrap: wrap; }
-.brand { display: inline-flex; align-items: center; color: var(--text); text-decoration: none; line-height: 0; border-radius: 8px; }
+.brand { display: inline-flex; align-items: center; min-height: 44px; color: var(--text); text-decoration: none; line-height: 0; border-radius: 8px; }
 .brand:focus-visible { outline: 2px solid var(--lime); outline-offset: 4px; }
 
 /* ---------------------------------------------------------------- Superficies */
@@ -249,3 +249,12 @@ a.statTile:hover { border-color: var(--border-strong); background: var(--surface
 .moneyPaid { border-color: rgb(160 248 2 / 45%); color: var(--lime); }
 .moneyDue { border-color: rgb(247 189 74 / 50%); color: var(--warning); }
 .actionsInline { display: flex; align-items: center; gap: var(--sp-2); flex-wrap: wrap; }
+
+/* Tarjeta plegable (CollapsibleCard) */
+.collapsibleSummary { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-3); cursor: pointer; list-style: none; min-height: 44px; }
+.collapsibleSummary::-webkit-details-marker { display: none; }
+.collapsibleSummary::after { content: "+"; font-size: 1.25rem; color: var(--text-muted); margin-left: auto; }
+.collapsibleCard[open] > .collapsibleSummary::after { content: "–"; }
+.collapsibleSummary .muted { display: none; }
+.collapsibleCard[open] .collapsibleSummary .muted { display: inline; }
+.collapsibleBody { padding-top: var(--sp-3); }

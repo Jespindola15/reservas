@@ -19,7 +19,7 @@
 
 
 /* V2 etapa C */
-.tiles3 { display: grid; gap: var(--sp-3); grid-template-columns: repeat(auto-fit, minmax(min(100%, 200px), 1fr)); }
+.tiles3 { display: grid; gap: var(--sp-3); grid-template-columns: repeat(auto-fit, minmax(min(100%, 160px), 1fr)); }
 .moneyGrid { display: grid; gap: var(--sp-4); grid-template-columns: repeat(2, minmax(0, 1fr)); }
 @media (min-width: 900px) { .moneyGrid { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
 .moneyGrid > div { container-type: inline-size; display: flex; flex-direction: column; gap: 4px; min-width: 0; }
