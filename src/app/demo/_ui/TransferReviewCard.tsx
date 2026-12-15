@@ -21,9 +21,9 @@ export function TransferReviewCard({ b, balanceDue, onDone }: { b: DemoBooking; 
   const snap = b.transfer;
   const receipt = b.receipt;
   return (
-    <section className={`${ui.card} ${open ? styles.transferOpen : ""}`} aria-labelledby="transferencia" id="transferencia" data-testid="transfer-review" data-tour="booking-transfer">
+    <section className={`${ui.card} ${open ? styles.transferOpen : ""}`} aria-labelledby="transferencia-titulo" id="transferencia" data-testid="transfer-review" data-tour="booking-transfer">
       <div className={ui.cardHeader}>
-        <h2 id="transferencia">Pago por transferencia</h2>
+        <h2 id="transferencia-titulo">Pago por transferencia</h2>
         <span className={`${ui.badge} ${key === "VERIFIED" ? ui.badgeCONFIRMED : key === "REPORTED" ? ui.badgePENDING : ""}`} data-testid="transfer-review-state">{TRANSFER_REVIEW_LABEL[key]}</span>
       </div>
       <p className={ui.muted}>{transferReviewHint(key)}</p>

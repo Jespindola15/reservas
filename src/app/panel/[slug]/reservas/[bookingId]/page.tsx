@@ -120,9 +120,9 @@ export default async function BookingDetailPage({ params, searchParams }: { para
       <div className={styles.columns}>
         <div className={ui.stack}>
           {showTransfer ? (
-            <section className={`${ui.card} ${transferOpen ? styles.transferOpen : ""}`} aria-labelledby="transferencia" id="transferencia">
+            <section className={`${ui.card} ${transferOpen ? styles.transferOpen : ""}`} aria-labelledby="transferencia-titulo" id="transferencia">
               <div className={ui.cardHeader}>
-                <h2 id="transferencia">Pago por transferencia</h2>
+                <h2 id="transferencia-titulo">Pago por transferencia</h2>
                 <span className={`${ui.badge} ${tKey === "VERIFIED" ? ui.badgeCONFIRMED : tKey === "REPORTED" ? ui.badgePENDING : ""}`}>{TRANSFER_REVIEW_LABEL[tKey]}</span>
               </div>
               <p className={ui.muted}>{transferReviewHint(tKey)}</p>
