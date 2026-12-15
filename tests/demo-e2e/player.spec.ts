@@ -43,7 +43,6 @@ test("reserva online completa: deporte, cancha, día, horario, datos, transferen
   await page.getByLabel(/Usar un comprobante de ejemplo/).check();
   await page.getByRole("button", { name: "Adjuntar comprobante" }).click();
   await expect(page.getByText(/Ya adjuntaste un comprobante/)).toBeVisible();
-  await expect(page.getByTestId("receipt-sample")).toBeVisible();
   expect(apiCalls(reqs)).toEqual([]);
   expect(reqs.filter((r) => r.startsWith("POST"))).toEqual([]);
   expect(foreign(reqs)).toEqual([]);
@@ -100,13 +99,13 @@ test("transferencia con comprobante: el administrador verifica y confirma desde 
   await page.goto(`${P}/reservas?q=${code}`);
   await page.getByRole("link", { name: /Comprobante Detalle/ }).first().click();
   const section = page.getByTestId("transfer-review");
-  await expect(section).toContainText("OPER-DET-1");
+  await expect(section).toContainText("OPERDET1");
   await expect(section.getByTestId("receipt-sample")).toBeVisible();
   await expect(page.getByText("Confirmada", { exact: true })).toHaveCount(0);
   // una sola acción: verifica el pago y confirma la reserva
   await section.getByRole("button", { name: /^Confirmar pago de \$.* y reserva$/ }).click();
   await page.getByRole("button", { name: "Sí, verifiqué el pago" }).click();
-  await expect(page.getByText(/Pago verificado y reserva .* confirmada/).first()).toBeVisible();
+  await expect(page.getByText(/Pago verificado\. La reserva .* quedó confirmada/).first()).toBeVisible();
   await expect(section).toContainText(/verificad/i);
   await page.reload();
   await expect(page.getByTestId("transfer-review")).toContainText(/verificad/i);

@@ -18,7 +18,7 @@ export function TransferDecision({ b, quick = true, onDone }: { b: DemoBooking; 
   const { run } = useDemo();
   const confirmCopy = { title: `¿Confirmar ${b.code}?`, body: "Confirmá solo si verificaste el dinero en tu cuenta. La reserva quedará confirmada y se avisará al jugador (simulado).", confirmLabel: "Sí, verifiqué el pago" };
   const doConfirm = async (receivedAmount: number, fd: FormData) => {
-    const msg = `Pago verificado y reserva ${b.code} confirmada.`;
+    const msg = `Pago verificado. La reserva ${b.code} quedó confirmada.`;
     const diff = String(fd.get("difference") ?? "") as "" | "ACCEPT_PARTIAL" | "ACCEPT_OVERPAID";
     const r = await run((ov, v, ctx) => confirmTransfer(ov, v, ctx, b.id, { receivedAmount, difference: diff, note: String(fd.get("note") ?? ""), reference: String(fd.get("reference") ?? ""), expectedVersion: b.version }), msg);
     if (r.ok) { onDone?.(msg); return null; }
