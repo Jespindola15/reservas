@@ -96,7 +96,8 @@ test("transferencia con comprobante: el administrador verifica y confirma desde 
   await reportTransfer(page, "OPER-DET-1");
   await page.getByRole("link", { name: /Ver como administrador/ }).click();
   await page.goto(`${P}/reservas?q=${code}`);
-  await page.getByRole("link", { name: /Comprobante Detalle/ }).first().click();
+  // desde la lista, un solo toque lleva a la sección de pago de la reserva
+  await page.getByRole("link", { name: "Verificar pago" }).first().click();
   const section = page.getByTestId("transfer-review");
   await expect(section).toContainText("OPERDET1");
   await expect(section.getByTestId("receipt-sample")).toBeVisible();

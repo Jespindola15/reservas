@@ -1,6 +1,7 @@
 "use client";
 
 import { BookingStates } from "@/components/status/BookingStates";
+import { transferIsOpen } from "@/modules/booking/transfer-review";
 import { canSettle } from "@/modules/booking/states";
 import { FINANCE_FILTER_LABEL, listBookingsView } from "@/demo/domain/selectors";
 import { settleBalance } from "@/demo/domain/mutations";
@@ -89,6 +90,9 @@ export function Reservas() {
                     </td>
                     <td data-label="Acción">
                       <div className={ui.actionsInline}>
+                        {transferIsOpen({ status: state, paymentStatus: b.paymentStatus, expiresAt: b.expiresAt ? new Date(b.expiresAt) : null }, now) ? (
+                          <Link href={`${BASE}/reservas/${b.id}#transferencia`} className={`${ui.button} ${ui.buttonSmall}`}>{b.paymentStatus === "TRANSFER_REPORTED" ? "Verificar pago" : "Ver pago"}</Link>
+                        ) : null}
                         {canSettle(m) ? (
                           <SettleButton due={m.due!} currency={b.currency} customerName={b.customerName} compact
                             onSettle={async (method, exp) => { const r = await run((ov, v, c) => settleBalance(ov, v, c, b.id, method, exp), "Saldo registrado: la reserva quedó totalmente pagada."); return r.ok ? null : r.error; }} />
