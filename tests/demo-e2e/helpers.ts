@@ -62,4 +62,7 @@ export async function settleBalance(page: Page) {
     await expect(registrar).toBeVisible({ timeout: 3000 });
   }).toPass({ timeout: 20_000 });
   await registrar.click();
+  // El diálogo de confirmación dice «queda totalmente pagada»: sin esperar a que se cierre (= operación guardada),
+  // un texto de la propia ventana cumplía la espera y la prueba recargaba antes de guardarse (causa del intermitente).
+  await expect(registrar).toBeHidden({ timeout: 10_000 });
 }
