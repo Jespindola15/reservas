@@ -9,8 +9,8 @@ import { Icon, type IconName } from "./icons";
 import styles from "./shell.module.css";
 
 /** `also`: otras rutas que pertenecen a esta sección (p. ej. las páginas dentro de Configuración). */
-/** El botón flotante tapaba formularios y listados largos: solo aparece donde crear una reserva es lo natural (inicio, calendario, reservas). */
-const HIDE_FAB = /\/(configuracion|cobros|comunicaciones|clientes|canchas|horarios|pagina|plan|equipo|opiniones|avisos|bienvenida|estadisticas|finanzas|transferencias|fijos|ajustes|reservas\/[^/]+)\/?$/;
+/** El botón flotante tapaba formularios y listados largos: solo aparece en el calendario: en Inicio y Reservas ya hay un botón «Nueva reserva» a la vista y el flotante tapaba precios y saldos. */
+const HIDE_FAB = /\/(configuracion|cobros|comunicaciones|clientes|canchas|horarios|pagina|plan|equipo|opiniones|avisos|bienvenida|estadisticas|finanzas|transferencias|fijos|ajustes|reservas|reservas\/[^/]+)\/?$|\/panel\/[^/]+\/?$|\/demo\/panel\/?$/;
 
 export type NavItem = { href: string; label: string; icon: IconName; exact?: boolean; count?: number; external?: boolean; also?: string[] };
 export type NavGroup = { title?: string; items: NavItem[] };

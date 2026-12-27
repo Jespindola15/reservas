@@ -36,3 +36,14 @@ Neon también ofrece un "Object Storage" propio (US$ 0,023/GB-mes, 5 GB incluido
 - Sugerencia de política (decisión comercial/legal tuya): conservar al menos el plazo de conservación contable aplicable al complejo (en Argentina, 10 años para libros y documentación contable: consultar a un contador) antes de pensar en archivar.
 - Baja de un complejo: el borrado es una acción explícita del titular, no un efecto lateral. En modo A se eliminan con el complejo (cascada); en modo B los objetos requieren una limpieza manual por prefijo `receipts/<complejo>/`.
 - Si más adelante se quiere archivar: mover comprobantes con más de N años a un bucket de archivo, sin tocar los metadatos.
+
+## Crear el bucket privado en Supabase (sin costo adicional)
+
+Requisitos: el proyecto Supabase que ya aloja el bucket público de imágenes (plan Free: 1 GB de archivos, 50 MB por archivo; los comprobantes pesan ≤ 2 MB).
+No crea servicios nuevos ni modifica los buckets existentes.
+
+1. Dashboard → Storage → **New bucket** → nombre `comprobantes` → **Public bucket: desactivado** (privado) → Create.
+2. No crear políticas públicas: la app accede con las credenciales S3 existentes (servidor), nunca desde el navegador.
+3. Variables del sitio (solo cuando se decida usarlo): `IMAGE_STORAGE=object` (ya requerido por las imágenes), `RECEIPT_S3_BUCKET=comprobantes`. Debe ser distinto de `S3_BUCKET`.
+4. Verificar: informar una transferencia con comprobante en el Deploy Preview y comprobar que el objeto aparece bajo `receipts/<tenant>/…` y que `https://<proyecto>.supabase.co/storage/v1/object/public/comprobantes/...` devuelve 400/404.
+5. Rollback: quitar `RECEIPT_S3_BUCKET` y redeployar; los comprobantes ya guardados en el bucket se conservan (la app solo deja de ofrecer los nuevos al bucket; los existentes en bucket requerirían la variable para leerse).
