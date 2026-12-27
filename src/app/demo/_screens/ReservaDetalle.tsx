@@ -192,7 +192,7 @@ export function ReservaDetalle({ id }: { id: string }) {
                   const amount = Math.round(Number(String(fd.get("amount")).replace(",", ".")) * 100);
                   if (!Number.isFinite(amount) || amount <= 0) return { ok: false, message: "Revisá los datos ingresados." };
                   const key = `${b.id}:${payments.length}:${String(fd.get("kind"))}:${amount}`;
-                  const r = await run((ov, v, c) => recordPayment(ov, v, c, b.id, { kind: fd.get("kind") as "DEPOSIT" | "PAYMENT" | "REFUND", method: fd.get("method") as keyof typeof METHOD as never, amount, note: String(fd.get("note") ?? ""), idempotencyKey: key }), "Pago registrado.");
+                  const r = await run((ov, v, c) => recordPayment(ov, v, c, b.id, { kind: fd.get("kind") as "DEPOSIT" | "PAYMENT" | "REFUND", method: fd.get("method") as keyof typeof METHOD as never, amount, note: String(fd.get("note") ?? ""), idempotencyKey: key, confirmClosed: fd.get("confirmClosed") === "on" }), "Pago registrado.");
                   return r.ok ? { ok: true, message: "Pago registrado." } : { ok: false, message: r.error };
                 }}
               >
@@ -205,6 +205,9 @@ export function ReservaDetalle({ id }: { id: string }) {
                     <input className={ui.input} name="amount" type="number" inputMode="decimal" min="0.01" step="0.01" required defaultValue={due && money.enforceable ? String(due / 100) : ""} /></label>
                   <label className={ui.field}><span className={ui.label}>Nota (opcional)</span><input className={ui.input} name="note" maxLength={300} placeholder="Ej.: transferencia de Juan" /></label>
                 </div>
+                {b.status === "CANCELLED" ? (
+                  <label className={ui.checkbox}><input type="checkbox" name="confirmClosed" /> <span>Esta reserva está cancelada. Confirmo que quiero registrar un cobro igual (por ejemplo, un cargo por cancelación).</span></label>
+                ) : null}
               </ActionForm>
             </details>
           </section>

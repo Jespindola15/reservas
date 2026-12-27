@@ -336,6 +336,9 @@ export default async function BookingDetailPage({ params, searchParams }: { para
                     <input className={ui.input} name="note" maxLength={300} placeholder="Ej.: transferencia de Juan" />
                   </label>
                 </div>
+                {b.status === "CANCELLED" ? (
+                  <label className={ui.checkbox}><input type="checkbox" name="confirmClosed" /> <span>Esta reserva está cancelada. Confirmo que quiero registrar un cobro igual (por ejemplo, un cargo por cancelación).</span></label>
+                ) : null}
               </ActionForm>
               </details>
             ) : null}

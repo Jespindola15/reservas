@@ -134,7 +134,11 @@ const BUILD_PLACEHOLDERS = {
 export function getEnv(): Env {
   if (cached) return cached;
   const isBuild = process.env.NEXT_PHASE === "phase-production-build";
-  const source = isBuild ? { ...BUILD_PLACEHOLDERS, ...process.env } : process.env;
+  const base = isBuild ? { ...BUILD_PLACEHOLDERS, ...process.env } : process.env;
+  // Deploy Preview de Netlify (fijado en next.config.ts; no existe en producción): el origen de la sesión
+  // es la URL del propio PR. Solo se acepta https sobre netlify.app.
+  const previewUrl = process.env.TURNUP_PREVIEW_URL;
+  const source = previewUrl && /^https:\/\/[a-z0-9-]+--[a-z0-9-]+\.netlify\.app\/?$/.test(previewUrl) ? { ...base, BETTER_AUTH_URL: previewUrl } : base;
   const parsed = schema.safeParse(source);
   if (!parsed.success) {
     const detail = parsed.error.issues.map((i) => `${i.path.join(".")}: ${i.message}`).join("; ");

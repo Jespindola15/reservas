@@ -209,7 +209,7 @@ export function balanceOf(view: DemoDataset, bookingId: string): { price: number
   return { price: b.priceAmount, paid, due: b.amountDue, balance: b.priceAmount === null ? null : Math.max(0, b.priceAmount - paid) };
 }
 
-export type PaymentInput = { kind: "DEPOSIT" | "PAYMENT" | "REFUND"; amount: number; method: DemoPaymentMethod; note?: string | null; idempotencyKey?: string };
+export type PaymentInput = { kind: "DEPOSIT" | "PAYMENT" | "REFUND"; amount: number; method: DemoPaymentMethod; note?: string | null; idempotencyKey?: string; confirmClosed?: boolean };
 
 export function recordPayment(ov: DemoOverlay, view: DemoDataset, ctx: Ctx, bookingId: string, input: PaymentInput): DemoPayment | null {
   const b = mustBooking(view, bookingId);
@@ -223,7 +223,8 @@ export function recordPayment(ov: DemoOverlay, view: DemoDataset, ctx: Ctx, book
   if (input.kind === "REFUND") {
     if (input.amount > totals.net) throw new DemoError("REFUND_EXCEEDS_PAID");
   } else {
-    if (b.status !== "PENDING" && b.status !== "CONFIRMED" && b.status !== "COMPLETED" && b.status !== "NO_SHOW") throw new DemoError("BOOKING_NOT_ACTIVE");
+    if (b.status === "CANCELLED" && !input.confirmClosed) throw new DemoError("PAYMENT_ON_CANCELLED_CONFIRM");
+    if (b.status !== "PENDING" && b.status !== "CONFIRMED" && b.status !== "COMPLETED" && b.status !== "NO_SHOW" && b.status !== "CANCELLED") throw new DemoError("BOOKING_NOT_ACTIVE");
     if (input.kind === "DEPOSIT" && totals.deposits > 0) throw new DemoError("DEPOSIT_ALREADY_REGISTERED");
     if (b.priceAmount !== null && totals.net + input.amount > b.priceAmount) throw new DemoError("PAYMENT_EXCEEDS_BALANCE");
   }

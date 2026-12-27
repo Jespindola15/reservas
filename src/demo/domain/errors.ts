@@ -17,6 +17,7 @@ const MESSAGES = {
   SETTLE_NOT_ALLOWED: "Solo se puede marcar como pagado un turno confirmado o jugado con precio definido.",
   PAYMENT_EXCEEDS_BALANCE: "El importe supera el saldo pendiente de la reserva. Revisá los pagos ya registrados.",
   REFUND_EXCEEDS_PAID: "La devolución no puede superar lo abonado.",
+  PAYMENT_ON_CANCELLED_CONFIRM: "Esta reserva está cancelada. Si igual querés registrar un cobro (por ejemplo, un cargo por cancelación), marcá la confirmación y volvé a registrar.",
   BOOKING_NOT_ACTIVE: "La reserva no está activa: no admite cobros.",
   DEPOSIT_ALREADY_REGISTERED: "Ya se registró la seña de esta reserva. Registrá el resto como pago.",
   TRANSFER_PENDING: "Esta reserva espera una transferencia: se aprueba o rechaza desde Transferencias.",

@@ -24,6 +24,7 @@ export const ERROR_CATALOG = {
   BOOKING_ALREADY_PAID: { status: 409, message: "La reserva ya está totalmente pagada: no se registró nada." },
   BALANCE_CHANGED: { status: 409, message: "El saldo cambió desde que abriste esta pantalla (se registró otro pago). Recargá para ver el importe actualizado." },
   SETTLE_NOT_ALLOWED: { status: 409, message: "Solo se puede marcar como pagado un turno confirmado o jugado con precio definido." },
+  PAYMENT_ON_CANCELLED_CONFIRM: { status: 409, message: "Esta reserva está cancelada. Si igual querés registrar un cobro (por ejemplo, un cargo por cancelación), marcá la confirmación y volvé a registrar." },
   PAYMENT_EXCEEDS_BALANCE: { status: 409, message: "El importe supera el saldo pendiente de la reserva. Revisá los pagos ya registrados." },
   BOOKING_EXPIRED: { status: 409, message: "La solicitud venció y el turno fue liberado. No puede confirmarse." },
   BOOKING_CLOSED: { status: 409, message: "La reserva ya está cerrada (cancelada, rechazada o vencida)." },
