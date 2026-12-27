@@ -1,0 +1,43 @@
+# CI de la DEMO comercial (/demo): build + E2E sin base de datos, sin secretos y sin credenciales.
+# No despliega ni toca producción. El servidor de pruebas arranca con una DATABASE_URL inalcanzable a propósito:
+# si la demo intentara consultar la base, las pruebas fallarían.
+name: Demo
+
+on:
+  pull_request:
+    paths: ["src/demo/**", "src/app/demo/**", "tests/demo/**", "tests/demo-e2e/**", "public/demo/**", "playwright.demo.config.ts", ".github/workflows/demo.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: demo-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  demo:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      DATABASE_URL: postgresql://nadie:nada@127.0.0.1:1/inexistente
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - run: npm ci
+      - name: Pruebas unitarias de la demo
+        run: npm run test:demo
+      - run: npx playwright install --with-deps chromium
+      - name: Build de producción
+        run: npm run build
+      - name: E2E de la demo (escritorio y móvil)
+        run: npm run test:demo:e2e
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: demo-playwright-results
+          path: test-results
+          retention-days: 7

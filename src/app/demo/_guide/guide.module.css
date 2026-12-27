@@ -1,0 +1,116 @@
+/* Guía interactiva de la demo. Usa los tokens de TURNUP (verde oficial, fondo oscuro, grises neutros). */
+.root { position: fixed; inset: 0; z-index: 61; pointer-events: none; } /* por encima de la barra «Instalar aplicación» del producto (z 60) y por debajo de la barra de la demo (z 62), que contiene el menú */
+.dimAll { position: absolute; inset: 0; background: rgb(8 12 10 / 52%); }
+.halo {
+  position: fixed; border-radius: 14px; pointer-events: none;
+  box-shadow: 0 0 0 9999px rgb(8 12 10 / 58%), 0 0 0 2px var(--lime), 0 0 24px 2px rgb(160 248 2 / 35%);
+  transition: left 0.25s ease, top 0.25s ease, width 0.25s ease, height 0.25s ease;
+}
+.card {
+  position: fixed; pointer-events: auto; z-index: 1; width: min(360px, calc(100vw - 24px)); box-sizing: border-box; display: grid; gap: 10px;
+  padding: 16px; border-radius: 16px; background: #141a15; color: var(--text); border: 1px solid rgb(160 248 2 / 40%);
+  box-shadow: 0 18px 48px rgb(0 0 0 / 55%); animation: guide-in 0.22s ease both; font-size: 0.95rem; line-height: 1.45;
+}
+.cardMobile { left: 8px; right: 8px; bottom: calc(8px + env(safe-area-inset-bottom, 0px)); top: auto; width: auto; max-height: 58dvh; overflow-y: auto; overscroll-behavior: contain; padding: 14px; }
+.arrow { position: absolute; width: 14px; height: 14px; background: #141a15; border: 1px solid rgb(160 248 2 / 40%); transform: rotate(45deg); }
+.arrow_top { top: -8px; margin-left: -7px; border-right: 0; border-bottom: 0; }
+.arrow_bottom { bottom: -8px; margin-left: -7px; border-left: 0; border-top: 0; }
+.arrow_left { left: -8px; top: 50%; margin-top: -7px; border-right: 0; border-top: 0; }
+.arrow_right { right: -8px; top: 50%; margin-top: -7px; border-left: 0; border-bottom: 0; }
+.meta { display: flex; justify-content: space-between; gap: 8px; font-size: 0.8rem; color: var(--text-muted); font-weight: 650; }
+.stage { color: var(--lime); text-align: right; }
+.bar { height: 4px; border-radius: 999px; background: rgb(255 255 255 / 12%); overflow: hidden; }
+.bar i { display: block; height: 100%; background: var(--lime); border-radius: inherit; transition: width 0.3s ease; }
+.title { margin: 0; font-size: 1.1rem; line-height: 1.25; letter-spacing: -0.01em; outline: none; }
+.body { margin: 0; color: #d3dbd5; }
+.waiting { margin: 0; display: flex; align-items: center; gap: 8px; color: var(--lime); font-size: 0.85rem; font-weight: 600; }
+.waiting i { width: 8px; height: 8px; border-radius: 50%; background: var(--lime); animation: guide-pulse 1.4s ease-in-out infinite; }
+.note { padding: 10px 12px; border-radius: 12px; background: rgb(255 255 255 / 7%); border: 1px solid var(--border-strong); font-size: 0.9rem; }
+.note p { margin: 0 0 6px; }
+.noteActions { display: flex; flex-wrap: wrap; gap: 4px 14px; }
+.actions { display: flex; gap: 8px; justify-content: space-between; }
+.foot { display: flex; justify-content: space-between; gap: 8px; }
+.btnPrimary, .btnSecondary, .btnGhost, .assist {
+  min-height: 44px; padding: 0 16px; border-radius: 12px; font: inherit; font-weight: 700; cursor: pointer; display: inline-flex; align-items: center; justify-content: center; text-decoration: none; border: 1px solid transparent;
+}
+.btnPrimary { background: var(--lime); color: #101410; }
+.btnPrimary:hover { filter: brightness(1.06); }
+.btnSecondary { background: transparent; color: var(--text); border-color: var(--border-strong); }
+.btnSecondary:hover { background: rgb(255 255 255 / 8%); }
+.btnGhost { background: transparent; color: var(--text-muted); }
+.btnGhost:disabled { opacity: 0.4; cursor: default; }
+.assist { background: rgb(160 248 2 / 12%); color: var(--lime); border-color: rgb(160 248 2 / 40%); min-height: 40px; }
+.linkBtn { background: none; border: 0; padding: 8px 0; min-height: 36px; color: var(--text-muted); font: inherit; font-size: 0.85rem; text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
+.linkBtn:hover { color: var(--text); }
+.btnPrimary:focus-visible, .btnSecondary:focus-visible, .btnGhost:focus-visible, .assist:focus-visible, .linkBtn:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+
+/* Pantalla final */
+.finalScrim { position: fixed; z-index: 61; inset: 0; pointer-events: auto; display: flex; flex-direction: column; padding: 54px 16px 16px; background: rgb(8 12 10 / 78%); overflow-y: auto; }
+.finalScrim[hidden] { display: none; }
+.final { margin: auto;
+  width: min(100%, 520px); box-sizing: border-box; display: grid; gap: 14px; padding: clamp(20px, 5vw, 32px); text-align: center; border-radius: 22px;
+  background: radial-gradient(ellipse at 50% 0%, rgb(160 248 2 / 14%), transparent 60%), #101410; border: 1px solid rgb(160 248 2 / 45%); box-shadow: 0 24px 64px rgb(0 0 0 / 60%); animation: guide-in 0.3s ease both;
+}
+.final h2 { margin: 0; font-size: clamp(1.6rem, 6vw, 2.2rem); line-height: 1.1; letter-spacing: -0.03em; outline: none; }
+.finalEyebrow { margin: 0; color: var(--lime); font-weight: 700; font-size: 0.85rem; letter-spacing: 0.06em; text-transform: uppercase; }
+.finalLead { margin: 0; color: #d3dbd5; font-size: 1.05rem; }
+.finalList { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 4px 12px; text-align: left; font-size: 0.85rem; color: var(--text-muted); }
+.finalList li { display: flex; gap: 8px; }
+.finalList li[data-done="true"] { color: var(--text); }
+.finalList li[data-done="true"] span { color: var(--lime); }
+.finalRow { display: flex; gap: 8px; flex-wrap: wrap; justify-content: center; }
+
+/* Menú «Guía interactiva» (en la barra de la demo) */
+.menuWrap { position: relative; display: inline-flex; }
+.menu {
+  position: fixed; z-index: 75; top: calc(var(--demo-bar-h, 38px) + 6px); right: 8px; width: min(380px, calc(100vw - 16px)); max-height: calc(100dvh - var(--demo-bar-h, 38px) - 16px); overflow-y: auto;
+  padding: 14px; border-radius: 16px; background: #141a15; border: 1px solid rgb(160 248 2 / 40%); box-shadow: 0 18px 48px rgb(0 0 0 / 55%); display: grid; gap: 10px; color: var(--text); font-size: 0.92rem;
+  animation: guide-in 0.18s ease both;
+}
+.menu h2 { margin: 0; font-size: 1rem; }
+.menu h3 { margin: 4px 0 0; font-size: 0.8rem; color: var(--text-muted); text-transform: uppercase; letter-spacing: 0.05em; }
+.menuBtn { width: 100%; min-height: 44px; padding: 0 14px; text-align: left; border-radius: 12px; border: 1px solid var(--border-strong); background: transparent; color: var(--text); font: inherit; font-weight: 650; cursor: pointer; display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.menuBtn:hover { background: rgb(255 255 255 / 7%); }
+.menuBtnMain { background: var(--lime); color: #101410; border-color: var(--lime); }
+.menuBtnMain:hover { background: var(--lime); filter: brightness(1.06); }
+.menuBtn:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+.stageList, .modList { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; }
+.stageList li { display: flex; gap: 8px; color: var(--text-muted); font-size: 0.85rem; }
+.stageList li[data-done="true"] { color: var(--text); }
+.stageList li[data-done="true"] span { color: var(--lime); }
+.modList { grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); }
+.modList button { width: 100%; min-height: 40px; text-align: left; padding: 0 10px; border-radius: 10px; border: 1px solid var(--border); background: transparent; color: var(--text); font: inherit; font-size: 0.85rem; cursor: pointer; display: flex; justify-content: space-between; gap: 6px; }
+.modList button:hover { background: rgb(255 255 255 / 7%); }
+.modList button:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+.tick { color: var(--lime); }
+.helpBtn { width: 28px; padding: 0; justify-content: center; font-weight: 800; }
+
+/* Bienvenida: dos caminos */
+.paths { display: grid; gap: 14px; grid-template-columns: repeat(auto-fit, minmax(min(100%, 300px), 1fr)); width: 100%; max-width: 760px; text-align: left; }
+.pathMain, .pathAlt { display: grid; gap: 6px; padding: 18px; border-radius: 18px; text-decoration: none; cursor: pointer; font: inherit; text-align: left; }
+.pathMain { background: var(--lime); color: #101410; border: 1px solid var(--lime); box-shadow: 0 10px 34px rgb(160 248 2 / 25%); }
+.pathMain strong { font-size: 1.2rem; }
+.pathMain span { color: #1c2a06; }
+.pathAlt { background: rgb(8 12 10 / 62%); color: var(--text); border: 1px solid var(--border-strong); }
+.pathAlt strong { font-size: 1.1rem; }
+.pathAlt span { color: #cfd8d1; font-size: 0.92rem; }
+.pathMain:focus-visible, .pathAlt:focus-visible { outline: 2px solid var(--focus); outline-offset: 3px; }
+.pathCta { font-weight: 800; margin-top: 4px; }
+.facts { display: flex; flex-wrap: wrap; gap: 6px 14px; justify-content: center; list-style: none; margin: 0; padding: 0; color: var(--text-muted); font-size: 0.85rem; }
+.facts li::before { content: "✓ "; color: var(--lime); }
+
+@keyframes guide-in { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
+@keyframes guide-pulse { 0%, 100% { opacity: 1; transform: scale(1); } 50% { opacity: 0.45; transform: scale(0.8); } }
+@media (prefers-reduced-motion: reduce) {
+  .card, .menu, .final { animation: none; }
+  .halo, .bar i { transition: none; }
+  .waiting i { animation: none; }
+}
+@media (max-width: 767px) {
+  .card { font-size: 1rem; }
+  .title { font-size: 1.15rem; }
+}
+
+/* En /demo no se ofrece instalar la app real: la barra del producto taparía los controles de la guía. */
+body:has(.root) :global([aria-label="Instalar aplicación"]),
+body:has(.finalScrim) :global([aria-label="Instalar aplicación"]) { display: none; }

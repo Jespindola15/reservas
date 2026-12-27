@@ -199,24 +199,11 @@ function DayAgenda({ tz, cal, date, qs, selected }: { slug: string; tz: string; 
     return { ...c, slots, free: slots.filter((x) => x.state === "free").length, busy: slots.filter((x) => x.state === "busy").length };
   });
   const current = courts.find((c) => c.id === selected) ?? courts[0];
-  return (
-    <div className={ui.stack}>
-      {day.closedReason ? <p className={`${ui.alert} ${ui.alertWarn}`}>Cerrado: {day.closedReason}</p> : null}
-      {courts.length ? (
-        <nav className={styles.courtTabs} aria-label="Cancha">
-          {courts.map((c) => (
-            <Link key={c.id} href={qs({ ver: c.id })} className={c.id === current?.id ? styles.courtTabActive : styles.courtTab} aria-current={c.id === current?.id ? "true" : undefined} scroll={false}>
-              <strong>{c.name}</strong>
-              <span>{c.free} libre{c.free === 1 ? "" : "s"} · {c.busy} ocupado{c.busy === 1 ? "" : "s"}</span>
-            </Link>
-          ))}
-        </nav>
-      ) : null}
-      {current ? (
-        <section aria-label={`Día de ${current.name}`}>
-          {current.slots.length === 0 ? <p className={ui.empty}>{current.name} no abre este día.</p> : (
+  const pastSlots = current ? current.slots.filter((x) => x.state === "past") : [];
+  const upcomingSlots = current ? current.slots.filter((x) => x.state !== "past") : [];
+  const renderSlots = (list: Slot[]) => current ? (
             <ul className={styles.hourGrid}>
-              {current.slots.map((x) => {
+              {list.map((x) => {
                 const hh = minutesToHHMM(x.m % 1440);
                 if (x.state === "busy" && x.booking) {
                   return (
@@ -247,6 +234,32 @@ function DayAgenda({ tz, cal, date, qs, selected }: { slug: string; tz: string; 
                 );
               })}
             </ul>
+  ) : null;
+  return (
+    <div className={ui.stack}>
+      {day.closedReason ? <p className={`${ui.alert} ${ui.alertWarn}`}>Cerrado: {day.closedReason}</p> : null}
+      {courts.length ? (
+        <nav className={styles.courtTabs} aria-label="Cancha">
+          {courts.map((c) => (
+            <Link key={c.id} href={qs({ ver: c.id })} className={c.id === current?.id ? styles.courtTabActive : styles.courtTab} aria-current={c.id === current?.id ? "true" : undefined} scroll={false}>
+              <strong>{c.name}</strong>
+              <span>{c.free} libre{c.free === 1 ? "" : "s"} · {c.busy} ocupado{c.busy === 1 ? "" : "s"}</span>
+            </Link>
+          ))}
+        </nav>
+      ) : null}
+      {current ? (
+        <section aria-label={`Día de ${current.name}`}>
+          {current.slots.length === 0 ? <p className={ui.empty}>{current.name} no abre este día.</p> : (
+            <>
+              {pastSlots.length >= 2 ? (
+                <details className={ui.details}>
+                  <summary>Ya pasaron ({pastSlots.length} horarios de hoy)</summary>
+                  {renderSlots(pastSlots)}
+                </details>
+              ) : null}
+              {renderSlots(pastSlots.length >= 2 ? upcomingSlots : current.slots)}
+            </>
           )}
         </section>
       ) : null}

@@ -6,6 +6,7 @@ import { AppError } from "@/lib/errors";
 import { parseOrThrow } from "@/lib/validation";
 import { notifyBookingPlayer, notifyTenant } from "@/modules/inbox/service";
 import { enqueueBookingEvent } from "@/modules/notifications/outbox";
+import { saveReceiptInTx, type PreparedReceipt } from "./receipts";
 
 /**
  * Reservas con TRANSFERENCIA DIRECTA al complejo.
@@ -190,7 +191,7 @@ type ReportResult = { status: "reported"; reviewUntil: Date } | { status: "late"
  * queda bloqueado durante el plazo de revisión del complejo (una sola vez: no se puede extender).
  * Si el plazo ya venció, se registra una incidencia para revisión manual y se avisa al complejo.
  */
-export async function reportTransferInTx(tx: Tx, tenantId: string, bookingId: string, rawReference: string | null, actor: Actor, now: Date): Promise<ReportResult> {
+export async function reportTransferInTx(tx: Tx, tenantId: string, bookingId: string, rawReference: string | null, actor: Actor, now: Date, receipt: PreparedReceipt | null = null): Promise<ReportResult> {
   const reference = normalizeReference(rawReference);
   const b = await tx.booking.findFirst({
     where: { id: bookingId, tenantId },
@@ -213,8 +214,9 @@ export async function reportTransferInTx(tx: Tx, tenantId: string, bookingId: st
         link: `/transferencias?estado=incidencias`,
         bookingId: b.id,
       });
-      await audit(tx, { tenantId, actor, action: "booking.transfer.reported_late", entityType: "booking", entityId: b.id, metadata: { hasReference: Boolean(reference) } });
+      await audit(tx, { tenantId, actor, action: "booking.transfer.reported_late", entityType: "booking", entityId: b.id, metadata: { hasReference: Boolean(reference), hasReceipt: Boolean(receipt) } });
     }
+    if (receipt) await saveReceiptInTx(tx, tenantId, b.id, receipt);
     return { status: "late" };
   }
   if (b.status !== "PENDING" || b.paymentStatus !== "AWAITING_TRANSFER") throw new AppError("TRANSFER_NOT_PENDING");
@@ -227,6 +229,7 @@ export async function reportTransferInTx(tx: Tx, tenantId: string, bookingId: st
     data: { paymentStatus: "TRANSFER_REPORTED", transferReportedAt: now, transferReference: reference, expiresAt: reviewUntil, version: { increment: 1 } },
   });
   if (res.count !== 1) throw new AppError("ALREADY_PROCESSED");
+  if (receipt) await saveReceiptInTx(tx, tenantId, b.id, receipt);
   // Mismo n.º de operación en otra reserva: se acepta el aviso, pero queda una incidencia para revisar.
   if (reference) {
     const dup = await tx.booking.findFirst({
@@ -238,13 +241,13 @@ export async function reportTransferInTx(tx: Tx, tenantId: string, bookingId: st
       await notifyTenant(tx, tenantId, { kind: "payment_incident", title: `N.º de operación repetido · ${b.code}`, body: `El número informado ya figura en la reserva ${dup.code}. Verificá en tu banco antes de confirmar.`, link: "/transferencias?estado=incidencias", bookingId: b.id });
     }
   }
-  await audit(tx, { tenantId, actor, action: "booking.transfer.reported", entityType: "booking", entityId: b.id, metadata: { hasReference: Boolean(reference), reviewUntil: reviewUntil.toISOString() } });
+  await audit(tx, { tenantId, actor, action: "booking.transfer.reported", entityType: "booking", entityId: b.id, metadata: { hasReference: Boolean(reference), hasReceipt: Boolean(receipt), reviewUntil: reviewUntil.toISOString() } });
   await enqueueBookingEvent(tx, tenantId, b.id, { type: "transfer_reported" });
   await notifyTenant(tx, tenantId, {
     kind: "transfer_reported",
     title: `Transferencia informada · ${b.code}`,
-    body: `${b.customerName} informó una transferencia. Verificala en tu cuenta y confirmá o rechazá la reserva.`,
-    link: `/transferencias`,
+    body: `${b.customerName} informó una transferencia${receipt ? " y adjuntó un comprobante" : ""}. Verificala en tu cuenta y confirmá o rechazá la reserva.`,
+    link: `/reservas/${b.id}`,
     bookingId: b.id,
   });
   await notifyBookingPlayer(tx, b.id, {
@@ -440,8 +443,10 @@ export async function resolveIncident(ctx: TenantContext, input: { incidentId: s
 
 export const QUEUE_FILTERS = ["pendientes", "informadas", "incidencias", "todas"] as const;
 
-export async function listTransferQueue(ctx: TenantContext, f: { estado?: string; q?: string; cancha?: string; fecha?: string }, now: Date = new Date()) {
-  const estado = (QUEUE_FILTERS as readonly string[]).includes(f.estado ?? "") ? f.estado! : "informadas";
+export async function listTransferQueue(ctx: TenantContext, f: { estado?: string; q?: string; cancha?: string; fecha?: string; reserva?: string }, now: Date = new Date()) {
+  // Enlace directo desde una reserva (?reserva=<id>): muestra SOLO esa transferencia, en cualquier estado.
+  const reserva = f.reserva && z.uuid().safeParse(f.reserva).success ? f.reserva : null;
+  const estado = reserva ? "todas" : (QUEUE_FILTERS as readonly string[]).includes(f.estado ?? "") ? f.estado! : "informadas";
   const q = f.q?.trim().slice(0, 80);
   return withTenant(ctx, async (tx) => {
     // Vencimiento en el momento (no depender de la tarea programada).
@@ -454,6 +459,7 @@ export async function listTransferQueue(ctx: TenantContext, f: { estado?: string
         : await tx.booking.findMany({
             where: {
               tenantId: ctx.tenantId,
+              ...(reserva ? { id: reserva } : {}),
               ...(estado === "todas"
                 ? { paymentStatus: { in: ["AWAITING_TRANSFER", "TRANSFER_REPORTED", "VERIFIED"] } }
                 : { status: "PENDING", paymentStatus: estado === "pendientes" ? "AWAITING_TRANSFER" : "TRANSFER_REPORTED" }),
@@ -474,10 +480,11 @@ export async function listTransferQueue(ctx: TenantContext, f: { estado?: string
               priceAmount: true, amountDue: true, currency: true, customerName: true, customerPhone: true, transferPayerName: true,
               transferReference: true, transferReportedAt: true, createdAt: true, expiresAt: true, paymentVerifiedAt: true, paymentReference: true, paymentReceivedAmount: true, transferSnapshot: true,
               court: { select: { name: true } },
+              receipt: { select: { contentType: true } },
             },
           });
     const incidents = await tx.paymentIncident.findMany({
-      where: { tenantId: ctx.tenantId, ...(estado === "incidencias" ? {} : { status: "OPEN" }) },
+      where: { tenantId: ctx.tenantId, ...(reserva ? { bookingId: reserva } : {}), ...(estado === "incidencias" ? {} : { status: "OPEN" }) },
       orderBy: { createdAt: "desc" },
       take: 50,
       select: { id: true, kind: true, status: true, amount: true, notes: true, resolution: true, createdAt: true, resolvedAt: true, booking: { select: { id: true, code: true, customerName: true, customerPhone: true, startsAt: true, status: true } } },
@@ -486,6 +493,7 @@ export async function listTransferQueue(ctx: TenantContext, f: { estado?: string
     const courts = await tx.court.findMany({ where: { tenantId: ctx.tenantId }, select: { id: true, name: true }, orderBy: { sortOrder: "asc" } });
     return {
       estado,
+      reserva,
       bookings,
       incidents,
       courts,

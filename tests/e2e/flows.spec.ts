@@ -777,14 +777,21 @@ test("transferencia: el dueño configura cobros, el jugador reserva e informa, e
   await page.clock.runFor(181_000);
   await expect(page.getByText("1 transferencia por verificar.")).toBeVisible({ timeout: 15_000 });
 
-  await page.goto("/panel/complejo-deportivo-sur/transferencias");
-  const card = page.getByRole("listitem").filter({ hasText: code });
-  await expect(card).toContainText("Marta Titular");
-  await expect(card).toContainText("998877");
-  await card.getByText("Confirmar pago").click();
-  await card.getByRole("button", { name: "Confirmar: el dinero llegó" }).click();
+  // Desde la lista de Reservas, un toque lleva a la sección de pago de ESA reserva…
+  await page.goto(`/panel/complejo-deportivo-sur/reservas?q=${code}`);
+  await page.getByRole("link", { name: "Verificar pago" }).click();
+  const pay = page.locator("#transferencia");
+  await expect(pay).toContainText("Marta Titular");
+  await expect(pay).toContainText("998877");
+  await expect(page.getByRole("button", { name: /^Confirmar$/ })).toHaveCount(0); // el Confirmar genérico no aplica: se verifica el dinero
+  // …y una sola acción verifica el pago y confirma la reserva.
+  await pay.getByRole("button", { name: /^Confirmar pago de \$.* y reserva$/ }).click();
   await page.getByRole("button", { name: "Sí, verifiqué el pago" }).click();
-  await expect(page.getByText(new RegExp(`Pago verificado. La reserva ${code}`))).toBeVisible();
+  await expect(page.getByText("Pago verificado y reserva confirmada. Ya avisamos al jugador.")).toBeVisible();
+  await expect(page.getByText("Confirmada", { exact: true }).first()).toBeVisible();
+  // Transferencias sigue siendo el centro de trabajo y enlaza de ida y vuelta con la reserva.
+  await page.goto("/panel/complejo-deportivo-sur/transferencias?estado=todas");
+  await expect(page.getByRole("listitem").filter({ hasText: code })).toContainText("Abrir reserva");
   // Avisos internos del complejo con contador.
   await page.goto("/panel/complejo-deportivo-sur/avisos");
   await expect(page.getByText(new RegExp(`Transferencia informada · ${code}`))).toBeVisible();

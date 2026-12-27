@@ -24,6 +24,15 @@ export default defineConfig({
         },
       },
       {
+        // Modo demostración local: NO usa base de datos, .env ni servidor (ver src/demo/README.md).
+        extends: true,
+        test: {
+          name: "demo",
+          include: ["tests/demo/**/*.test.ts"],
+          environment: "node",
+        },
+      },
+      {
         extends: true,
         test: {
           name: "integration",

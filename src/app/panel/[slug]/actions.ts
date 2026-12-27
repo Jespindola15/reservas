@@ -192,7 +192,7 @@ export async function recordPaymentAction(slug: string, bookingId: string, _p: A
   const res = await runAction("booking.payment.record", async () => {
     const { ctx, user } = await requireTenant(slug, "payment.record");
     const { recordPayment } = await import("@/modules/booking/payments");
-    const r = await recordPayment(ctx, { bookingId, kind: String(fd.get("kind") ?? "PAYMENT") as "PAYMENT", method: String(fd.get("method") ?? "CASH") as "CASH", amount: String(fd.get("amount") ?? ""), note: String(fd.get("note") ?? ""), idempotencyKey: String(fd.get("idempotencyKey") ?? "") || undefined }, { type: "USER", userId: user.id });
+    const r = await recordPayment(ctx, { bookingId, kind: String(fd.get("kind") ?? "PAYMENT") as "PAYMENT", method: String(fd.get("method") ?? "CASH") as "CASH", amount: String(fd.get("amount") ?? ""), note: String(fd.get("note") ?? ""), idempotencyKey: String(fd.get("idempotencyKey") ?? "") || undefined, confirmClosed: fd.get("confirmClosed") === "on" }, { type: "USER", userId: user.id });
     revalidatePath(`/panel/${slug}/reservas/${bookingId}`);
     if (r.replayed) return "Ese pago ya estaba registrado: no se duplicó.";
     if (String(fd.get("kind") ?? "PAYMENT") !== "REFUND") offer = r.balance.due === 0 ? "pago-completo" : "pago-parcial";

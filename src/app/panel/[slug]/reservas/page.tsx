@@ -8,6 +8,7 @@ import { WhatsAppButton } from "@/components/whatsapp/WhatsAppButton";
 import { BookingStates } from "@/components/status/BookingStates";
 import { ExportDialog } from "@/components/exports/ExportDialog";
 import { bookingsExport } from "@/components/exports/configs";
+import { transferIsOpen } from "@/modules/booking/transfer-review";
 import ui from "@/components/ui.module.css";
 import { requireTenantPage } from "@/lib/auth/page";
 import { isAppError } from "@/lib/errors";
@@ -152,6 +153,9 @@ export default async function BookingsPage({ params, searchParams }: { params: P
                       </td>
                       <td data-label="Acción">
                         <div className={ui.actionsInline}>
+                          {transferIsOpen({ status: b.state, paymentStatus: b.paymentStatus, expiresAt: b.expiresAt }, new Date()) ? (
+                            <Link href={`/panel/${slug}/reservas/${b.id}#transferencia`} className={`${ui.button} ${ui.buttonSmall}`}>{b.paymentStatus === "TRANSFER_REPORTED" ? "Verificar pago" : "Ver pago"}</Link>
+                          ) : null}
                           {canPay && canSettle(b.money) ? (
                             <SettleBalance action={settleBalanceAction.bind(null, slug, b.id)} due={b.money.due!} currency={b.currency} customerName={b.customerName} idempotencyKey={randomUUID()} compact />
                           ) : null}

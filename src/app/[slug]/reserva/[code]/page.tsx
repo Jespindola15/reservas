@@ -15,7 +15,8 @@ import { ForgetPending } from "@/components/transfer/ForgetPending";
 import { LiveRefresh } from "@/components/player/LiveRefresh";
 import { TransferPanel } from "@/components/transfer/TransferPanel";
 import { countryForTenant, whatsappLink } from "@/lib/contact/whatsapp";
-import { cancelOwnBookingAction, reportTransferAction } from "./actions";
+import { ReceiptField } from "@/components/transfer/ReceiptField";
+import { attachReceiptAction, cancelOwnBookingAction, reportTransferAction } from "./actions";
 import styles from "../../public.module.css";
 
 // Página privada: no indexar ni cachear. La URL contiene el token del jugador.
@@ -93,6 +94,13 @@ export default async function TrackingPage({ params, searchParams }: { params: P
                     <input className={ui.input} name="reference" maxLength={40} inputMode="text" autoComplete="off" />
                     <span className={ui.hint}>Lo encontrás en el comprobante de tu banco o billetera. Ayuda al complejo a encontrar tu pago.</span>
                   </label>
+                  <ReceiptField />
+                </ActionForm>
+              ) : null}
+              {view.paymentStatus === "TRANSFER_REPORTED" ? (
+                <ActionForm action={attachReceiptAction.bind(null, slug, view.code, t)} submitLabel={view.hasReceipt ? "Cambiar comprobante" : "Adjuntar comprobante"} variant="secondary" className={ui.stack} resetOnSuccess>
+                  {view.hasReceipt ? <p className={ui.muted} role="status">Ya adjuntaste un comprobante. Si querés, podés reemplazarlo.</p> : null}
+                  <ReceiptField label={view.hasReceipt ? "Nuevo comprobante" : "Comprobante"} />
                 </ActionForm>
               ) : null}
               <ContactComplex name={view.tenant.name} phone={view.tenant.contactPhone} code={view.code} timezone={view.tenant.timezone} />
@@ -151,6 +159,13 @@ export default async function TrackingPage({ params, searchParams }: { params: P
                         <span className={ui.label}>Número de operación (opcional)</span>
                         <input className={ui.input} name="reference" maxLength={40} inputMode="text" autoComplete="off" />
                       </label>
+                      <ReceiptField />
+                    </ActionForm>
+                  ) : null}
+                  {view.paymentStatus === "TRANSFER_REPORTED" ? (
+                    <ActionForm action={attachReceiptAction.bind(null, slug, view.code, t)} submitLabel={view.hasReceipt ? "Cambiar comprobante" : "Adjuntar comprobante"} variant="secondary" className={ui.stack} resetOnSuccess>
+                      {view.hasReceipt ? <p className={ui.muted} role="status">Ya adjuntaste un comprobante. Si querés, podés reemplazarlo.</p> : null}
+                      <ReceiptField label={view.hasReceipt ? "Nuevo comprobante" : "Comprobante"} />
                     </ActionForm>
                   ) : null}
                 </div>

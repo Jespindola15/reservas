@@ -49,7 +49,7 @@ function CopyRow({ label, value, copyValue }: { label: string; value: string; co
     <div className={styles.copyRow}>
       <div className={styles.copyText}>
         <span className={ui.label}>{label}</span>
-        <strong className={styles.copyValue}>{value}</strong>
+        <strong className={`${styles.copyValue} ${value.length >= 20 ? styles.copyValueLong : ""}`}>{value}</strong>
       </div>
       <button
         type="button"

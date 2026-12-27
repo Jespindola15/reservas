@@ -1,0 +1,7 @@
+.wrap { display: flex; flex-direction: column; gap: var(--sp-3); }
+.primary { display: flex; flex-wrap: wrap; gap: 0.5rem; align-items: flex-start; }
+.action { flex: 0 1 auto; }
+.action > summary { list-style: none; cursor: pointer; }
+.action > summary::-webkit-details-marker { display: none; }
+.action[open] { flex: 1 1 100%; padding: 0.75rem; border: 1px solid var(--border); border-radius: 12px; background: var(--surface-2); }
+.action[open] > summary { margin-bottom: 0.75rem; }

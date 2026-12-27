@@ -33,6 +33,8 @@ export const paymentSchema = z.object({
   note: z.string().trim().max(300).optional().transform((v) => v || null),
   /** Clave única de la operación (la genera el formulario). Opcional solo por compatibilidad. */
   idempotencyKey: z.string().regex(/^[A-Za-z0-9_-]{16,80}$/).optional(),
+  /** Cobrar sobre una reserva CANCELADA exige confirmarlo (p. ej. cargo por cancelación): evita cobros por error. */
+  confirmClosed: z.boolean().optional(),
 });
 
 /**
@@ -134,6 +136,7 @@ async function registerPayment(ctx: TenantContext, data: PaymentData, actor: Act
     }
     if (data.kind === "REFUND" && amount > before.paid) throw new AppError("VALIDATION_ERROR", { field: "amount", reason: "refund_exceeds_paid" });
     if (data.kind !== "REFUND" && ["REJECTED", "EXPIRED"].includes(booking.status)) throw new AppError("VALIDATION_ERROR", { reason: "booking_not_active" });
+    if (data.kind !== "REFUND" && booking.status === "CANCELLED" && !data.confirmClosed) throw new AppError("PAYMENT_ON_CANCELLED_CONFIRM");
     // Tope: lo cobrado nunca supera el precio de la reserva (si el precio está definido).
     if (data.kind !== "REFUND" && before.due !== null && amount > before.due) {
       throw new AppError("PAYMENT_EXCEEDS_BALANCE", { due: before.due, amount });

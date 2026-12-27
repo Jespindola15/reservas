@@ -22,7 +22,12 @@ function refresh(slug: string) {
   revalidatePath(`/panel/${slug}`, "layout");
 }
 
-export async function confirmTransferAction(slug: string, bookingId: string, version: number, _p: ActionResult, fd: FormData): Promise<ActionResult> {
+/** Dónde queda el administrador después de verificar o rechazar: la propia reserva o la lista de transferencias. */
+export type TransferReturn = "reserva" | "transferencias";
+const backTo = (slug: string, bookingId: string, to: TransferReturn, key: "verificada" | "rechazada", code: string) =>
+  to === "reserva" ? `/panel/${slug}/reservas/${bookingId}?ok=${key === "verificada" ? "transfer_verified" : "transfer_rejected"}` : `/panel/${slug}/transferencias?${key}=${code}`;
+
+export async function confirmTransferAction(slug: string, bookingId: string, version: number, returnTo: TransferReturn, _p: ActionResult, fd: FormData): Promise<ActionResult> {
   let done: string | null = null;
   const res = await runAction("transfer.confirm", async () => {
     const { ctx, user } = await requireTenant(slug, "payments.verify");
@@ -33,11 +38,11 @@ export async function confirmTransferAction(slug: string, bookingId: string, ver
     return `Pago verificado. La reserva ${r.code} quedó confirmada.`;
   });
   // La tarjeta sale de la lista al confirmarse: el resultado se muestra arriba de la página.
-  if (done) redirect(`/panel/${slug}/transferencias?verificada=${done}`);
+  if (done) redirect(backTo(slug, bookingId, returnTo === "reserva" ? "reserva" : "transferencias", "verificada", done));
   return res;
 }
 
-export async function rejectTransferAction(slug: string, bookingId: string, version: number, _p: ActionResult, fd: FormData): Promise<ActionResult> {
+export async function rejectTransferAction(slug: string, bookingId: string, version: number, returnTo: TransferReturn, _p: ActionResult, fd: FormData): Promise<ActionResult> {
   let done: string | null = null;
   const res = await runAction("transfer.reject", async () => {
     const { ctx, user } = await requireTenant(slug, "payments.verify");
@@ -51,7 +56,7 @@ export async function rejectTransferAction(slug: string, bookingId: string, vers
     done = r.code;
     return `Reserva ${r.code} rechazada. El horario quedó libre.`;
   });
-  if (done) redirect(`/panel/${slug}/transferencias?rechazada=${done}`);
+  if (done) redirect(backTo(slug, bookingId, returnTo === "reserva" ? "reserva" : "transferencias", "rechazada", done));
   return res;
 }
 

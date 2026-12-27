@@ -15,7 +15,12 @@ const securityHeaders = [
   ...(isProd ? [{ key: "Strict-Transport-Security", value: "max-age=63072000; includeSubDomains" }] : []),
 ];
 
+// Solo en Deploy Previews de Netlify: la URL pública del PR se fija al compilar, para que el inicio de
+// sesión use el mismo origen que el visitante sin editar variables del sitio. Nunca aplica a producción.
+const previewUrl = process.env.CONTEXT === "deploy-preview" ? process.env.DEPLOY_PRIME_URL : undefined;
+
 const nextConfig: NextConfig = {
+  env: previewUrl ? { TURNUP_PREVIEW_URL: previewUrl } : {},
   // cacheComponents desactivado a propósito en la Fase 1: casi todo es dinámico
   // y por tenant/sesión; preferimos renderizado dinámico explícito antes que
   // arriesgar una caché compartida entre complejos. Ver docs/ARQUITECTURA.md.

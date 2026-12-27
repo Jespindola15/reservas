@@ -72,6 +72,8 @@ jobs:
           npm run db:drift
       - run: npm run typecheck
       - run: npm run lint
+      - name: Pruebas del modo demo (sin base de datos ni variables de entorno)
+        run: env -u DATABASE_URL -u MIGRATION_DATABASE_URL -u BETTER_AUTH_SECRET npm run test:demo
       - run: npm test
       - run: npx playwright install --with-deps chromium
       - name: Build de producción + E2E
